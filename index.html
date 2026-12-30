@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; media-src blob:; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#10130f">
+<title>voicebooth</title>
+<meta name="description" content="Record a voiceover in time with a film, one block of the script at a time.">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app/app.js"></script>
+</head>
+<body data-view="start" data-state="idle">
+<noscript>voicebooth needs JavaScript.</noscript>
+
+<main id="start">
+  <p class="brand">voicebooth</p>
+  <div class="open">
+    <h1>Record a voiceover in time with your film</h1>
+    <button id="openFile" class="primary">Open a project file</button>
+    <p class="quiet drop">or drop the .voicebooth file here</p>
+    <p id="startError" class="error" role="alert" hidden></p>
+    <ul id="recent"></ul>
+    <p class="others"><button id="tryDemo" class="link">Try the demo</button><button id="usePlain" class="link">Start from a video and a script</button></p>
+  </div>
+  <p class="quiet">Your files and recordings stay on this device.</p>
+  <input id="projectInput" type="file" hidden>
+</main>
+
+<main id="booth">
+  <header>
+    <button id="leave" class="link" title="Open another project">voicebooth</button>
+    <nav id="blocks" aria-label="Blocks"></nav>
+    <div class="ends">
+      <button id="previewOpen">Play the film</button>
+      <button id="exportOpen">Export</button>
+    </div>
+  </header>
+
+  <section id="top">
+    <p id="where"></p>
+    <p id="live" role="status"><span class="dot"></span><b id="liveText"></b><span id="clock"></span></p>
+    <p id="hint"></p>
+    <p id="say"></p>
+  </section>
+
+  <section id="words">
+    <p id="text"></p>
+    <form id="editor" hidden>
+      <label for="editText">Change the words. Record exactly what is written here.</label>
+      <textarea id="editText" rows="5" spellcheck="true"></textarea>
+      <div><button class="primary" id="editSave">Save words</button><button type="button" id="editCancel">Cancel</button><button type="button" id="editReset" class="link">Back to the first version</button></div>
+    </form>
+    <div id="count" aria-live="assertive"></div>
+  </section>
+
+  <section id="timebar" aria-hidden="true"><div class="track"><i id="used"></i><i id="over"></i><i id="mark"></i></div><span id="timeText"></span></section>
+
+  <figure id="picture"><video id="video" playsinline muted preload="auto" disablepictureinpicture></video></figure>
+
+  <section id="results">
+    <p id="message" role="status"></p>
+    <ul id="takes"></ul>
+  </section>
+
+  <footer>
+    <div class="go">
+      <button id="record" class="primary"></button>
+      <button id="recordAll"></button>
+      <button id="discard"></button>
+      <button id="guide"></button>
+      <button id="edit">Edit words</button>
+    </div>
+    <div class="set">
+      <div class="mic"><label for="micSelect">Microphone</label><select id="micSelect"></select>
+        <div id="meter" aria-hidden="true"><i></i></div><span id="levelText"></span></div>
+      <div class="speed"><label for="speed">Pace <output id="speedText"></output></label><input id="speed" type="range" min="85" max="115" step="5"></div>
+      <label class="check" id="hearBox"><input type="checkbox" id="hear"><span>Guide voice while I record <em>Use headphones</em></span></label>
+      <button id="erase" class="link">Erase all takes</button>
+    </div>
+  </footer>
+</main>
+
+<dialog id="preview">
+  <video id="film" playsinline muted></video>
+  <p id="filmText"></p>
+  <p id="filmNote" class="quiet"></p>
+  <div id="filmBar"></div>
+  <div class="row"><button id="filmPlay" class="primary"></button><button id="filmClose">Close</button><span id="filmTime"></span></div>
+</dialog>
+
+<dialog id="export">
+  <h2>Export</h2>
+  <ul id="exportList"></ul>
+  <p id="exportNote"></p>
+  <div class="row"><button id="exportSave" class="primary">Save the zip</button><button data-close>Close</button></div>
+  <p id="exportDone" role="status"></p>
+</dialog>
+
+<dialog id="plain">
+  <h2>Start from a video and a script</h2>
+  <label class="file">Video<input id="plainVideo" type="file" accept="video/*"></label>
+  <label for="plainText">Script, with an empty line between blocks</label>
+  <textarea id="plainText" rows="8"></textarea>
+  <label class="file">or a text file<input id="plainFile" type="file" accept=".txt,text/plain"></label>
+  <label class="check"><input type="checkbox" id="plainGuide"><span>The sound of the video is a guide voice</span></label>
+  <p id="plainError" class="error" role="alert" hidden></p>
+  <div class="row"><button id="plainGo" class="primary">Start</button><button data-close>Cancel</button></div>
+</dialog>
+
+<dialog id="confirm">
+  <p id="confirmText"></p>
+  <div class="row"><button id="confirmYes" class="danger"></button><button data-close autofocus>Keep them</button></div>
+</dialog>
+</body>
+</html>

@@ -1,0 +1,7 @@
+__pycache__/
+node_modules/
+*.voicebooth
+!demo/demo.voicebooth
+*.zip
+tests/out/
+.DS_Store

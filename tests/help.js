@@ -1,0 +1,100 @@
+// Shared by the browser tests: a small static server, Chromium with a fake microphone, and a known sound.
+import http from 'node:http';
+import { readFile, mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, extname } from 'node:path';
+import { createRequire } from 'node:module';
+export const ROOT = new URL('..', import.meta.url).pathname;
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright-core');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+
+export async function site() {
+  if (process.env.SITE) return { url: process.env.SITE, close() {} };
+  const s = http.createServer(async (q, a) => {
+    const p = decodeURIComponent(new URL(q.url, 'http://x').pathname).replace(/\/$/, '/index.html');
+    try { const d = await readFile(join(ROOT, p)); a.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); a.end(d); } catch { a.writeHead(404); a.end(); }
+  });
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  return { url: `http://localhost:${s.address().port}/`, close: () => s.close() };
+}
+export const temp = () => mkdtemp(join(tmpdir(), 'voicebooth-'));
+
+export async function browser(t, args = [], options = {}) {
+  const dir = await temp();
+  const ctx = await chromium.launchPersistentContext(dir, { channel: 'chromium', viewport: { width: 1440, height: 900 }, acceptDownloads: true,
+    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=user-gesture-required', ...args], ...options });
+  t.after(() => ctx.close());
+  const page = ctx.pages()[0], errors = [], outside = [];
+  page.on('pageerror', e => errors.push(e.stack));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  return { ctx, page, errors, outside, watch(url) { page.on('request', r => { if (!r.url().startsWith(url) && !/^(blob|data):/.test(r.url())) outside.push(r.url()); }); } };
+}
+export const idle = (page, timeout = 15000) => page.waitForSelector('body[data-state=idle]', { timeout });
+export const recording = page => page.waitForSelector('body[data-state=rec]');
+/** Space, wait for the count, speak for `ms`, Space. */
+export async function take(page, ms) {
+  await page.keyboard.press('Space');
+  await recording(page);
+  await page.waitForTimeout(ms);
+  await page.keyboard.press('Space');
+  await idle(page);
+}
+
+export function readWav(b) {
+  let p = 12, bits = 16, rate = 0, channels = 0;
+  while (p < b.length) {
+    const id = b.toString('latin1', p, p + 4), n = b.readUInt32LE(p + 4);
+    if (id === 'fmt ') { channels = b.readUInt16LE(p + 10); rate = b.readUInt32LE(p + 12); bits = b.readUInt16LE(p + 22); }
+    if (id === 'data') {
+      const w = bits / 8, x = new Float32Array(n / w);
+      for (let i = 0; i < x.length; i++) x[i] = b.readIntLE(p + 8 + i * w, w) / 2 ** (bits - 1);
+      return { x, rate, bits, channels };
+    }
+    p += 8 + n;
+  }
+}
+/** Low noise that never repeats, in bursts like words, as a 16-bit file for the fake microphone. */
+export async function knownSound(path, seconds, level = 0.3) {
+  const n = seconds * 48000, b = Buffer.alloc(44 + n * 2);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(48000, 24); b.writeUInt32LE(96000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40);
+  let seed = 1, a1 = 0, a2 = 0, a3 = 0;
+  const random = () => { seed = seed + 0x6d2b79f5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 2147483648 - 1; };
+  for (let i = 0; i < n; i++) {                            // low tones only, so that the browser's change of sample rate alters little
+    a1 += 0.12 * (random() - a1); a2 += 0.12 * (a1 - a2); a3 += 0.12 * (a2 - a3);
+    b.writeInt16LE(Math.round(Math.max(-1, Math.min(1, a3 * 8 * level * (i % 24000 < 20000 ? 1 : 0.02))) * 32000), 44 + i * 2);
+  }
+  await writeFile(path, b);
+  return readWav(b).x;
+}
+/** Where `part` starts in `whole` (which repeats), by normalised correlation of 400 samples from its middle. */
+export function locate(part, whole) {
+  const idx = Array.from({ length: 400 }, (_, i) => (part.length >> 1) + i * 5);
+  let best = 0, at = 0, e1 = 0;
+  for (const i of idx) e1 += part[i] ** 2;
+  for (let s = 0; s < whole.length; s++) {
+    let c = 0, e2 = 0;
+    for (let k = 0; k < 400; k += 1) { const v = whole[(s + idx[k]) % whole.length]; c += v * part[idx[k]]; e2 += v * v; if (k === 40 && c <= 0) break; }
+    const r = c / Math.sqrt(e1 * e2 + 1e-12);
+    if (r > best) { best = r; at = s; }
+  }
+  return { at, score: best };
+}
+/** Follows the recording against the known sound in steps of 20 ms: how far the match moves, in samples, and the worst likeness. */
+export function follow(x, known) {
+  const { at, score } = locate(x, known), W = 960, moves = [];
+  let worst = 1;
+  for (let i = 0; i + W <= x.length; i += W) {
+    let e1 = 0, best = -1, where = 0;
+    for (let k = 0; k < W; k++) e1 += x[i + k] ** 2;
+    if (e1 / W < 1e-4) continue;                           // the quiet between bursts
+    for (let m = -6; m <= 6; m++) {
+      let c = 0, e2 = 0;
+      for (let k = 0; k < W; k++) { const v = known[(at + m + i + k + known.length) % known.length]; c += v * x[i + k]; e2 += v * v; }
+      const r = c / Math.sqrt(e1 * e2 + 1e-12);
+      if (r > best) { best = r; where = m; }
+    }
+    worst = Math.min(worst, best); moves.push(where);
+  }
+  return { score, worst, drift: Math.max(...moves) - Math.min(...moves) };
+}

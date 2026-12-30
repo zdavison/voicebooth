@@ -1,0 +1,8 @@
+{
+  "name": "voicebooth",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": { "test": "node --test tests/unit.test.js tests/record.test.js tests/sync.test.js" },
+  "devDependencies": { "playwright-core": "^1.66.0" }
+}
