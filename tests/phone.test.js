@@ -55,7 +55,7 @@ for (const [width, height] of [[360, 560], [430, 780], [780, 340]]) test(`every 
   const bytes = Buffer.from(await page.evaluate(async () => { const b = new Uint8Array(await window.shared.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 30000) s += String.fromCharCode(...b.subarray(i, i + 30000)); return btoa(s); }), 'base64');
   await writeFile(join(dir, 'z.zip'), bytes);
   execFileSync('python3', [ROOT + 'tools/import_takes.py', join(dir, 'z.zip'), join(dir, 'out')]);
-  for (const [name, get] of await readZip(new Blob([bytes]))) if (name.endsWith('.wav')) {
+  for (const [name, get] of await readZip(new Blob([bytes]))) if (name.endsWith('.wav') && !name.startsWith('processed')) {
     const f = follow(readWav(Buffer.from(await (await get()).arrayBuffer())).x, known);
     assert.ok(f.worst > 0.98 && f.drift <= 1, name + JSON.stringify(f));
   }

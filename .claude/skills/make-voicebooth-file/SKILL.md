@@ -111,6 +111,7 @@ Tell the person, briefly:
    - Red button, wait for "Speak", read. The film starts with the voice, so there is no hurry. Tap again to stop. In a loud room, or if the voice is not heard, a second tap starts it. The triangle plays it, the red button records another take, the triangle with a bar goes to the next part. The three buttons with a frame and a T change the view: video, video and text, or text.
    - **3 takes** (their number) shows all takes of a part as tracks. Tap a take to use it; the small x deletes it, with Undo. Or tap a phrase first to use it only there. The track Result is what is sent.
    - To change words, tap a phrase in the large text, or its pencil, and rewrite it. `_word_` marks a stressed word. A bar shows if the new words fit in the time. The red dot beside it records only that phrase.
+   - The button with three sliders is for the voice effects. They are on and need no change. Off gives the plain voice.
    - After the last part **Finish**, then the arrow out of a box, and send the zip back to you.
    - A quiet room, the phone a hand's width from the mouth. Do it in one sitting: the takes are only on that phone until they are sent.
 
@@ -123,6 +124,8 @@ python3 scripts/import_takes.py NAME-voice-DATE.zip out/
 ```
 
 It writes `voice.wav` (the chosen take of each part, or the result put together from pieces of several takes, with the planned pauses), `script.txt` (the words as recorded, with changes made on the phone), `script.json` and `timings.json` (rough times). It prints takes that were too loud, too quiet or cut off: tell the person which part to record again. Under "Changed words" it lists every phrase that was rewritten, old and new, and says where the voice still has the old words. Check the facts in the new ones (numbers, names, dates) and ask about what you cannot confirm. "Changed emphasis" lists phrases where only the stress moved; there is nothing to check. `script-marked.txt` holds the final text with the stressed words as `_word_`. `--allow-missing` leaves silence for parts without a take.
+
+The voice has light effects (even level, softer s, a little clearer) if they were on in the page, which is the default. The program says which voice it used. `--raw` gives the voice as recorded, with exactly the same length and timing; use it if the person wants to treat the voice themselves. Do not add a second de-esser or compressor to the voice with effects.
 
 `voice.wav` has its own length. To put it under the film, cut the film to the new times in `timings.json`, or ask how they want it. Do not stretch the voice.
 

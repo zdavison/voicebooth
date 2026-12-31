@@ -1,6 +1,6 @@
 // Rough times of the words inside a take: the pauses of the voice are matched with the commas, stops and phrases of the text.
 // The same way as follow_voice in build_project.py.
-import { weigh, pause } from './text.js?v=13';
+import { weigh, pause } from './text.js?v=14';
 const SKIP = [0.12, 0.25, 0, 0.6, 0, 0.9];                  // what it costs if there is no pause after: a phrase, a word with a comma (3), a stop (5)
 
 /** runs: stretches of sound [from, to] in seconds. block: {words, phrases}. Returns [from, to] for each word. */

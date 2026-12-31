@@ -84,7 +84,7 @@ test('record, retake, edit, reload, preview, export, import', { timeout: 120000 
   assert.match(info.text, /yellow sponge, which is large and not in any hurry\./);
   const report = [];
   for (const [name, get] of zip) {
-    if (!name.endsWith('.wav')) continue;
+    if (!name.endsWith('.wav') || name.startsWith('processed')) continue;       // the raw takes
     const w = readWav(Buffer.from(await (await get()).arrayBuffer()));
     assert.deepEqual([w.rate, w.channels, w.bits], [48000, 1, 24]);
     // The same alignment from start to end means no gap and no lost or doubled samples.
@@ -97,7 +97,7 @@ test('record, retake, edit, reload, preview, export, import', { timeout: 120000 
 
   // Import: joined file, text, phrase times.
   const out = join(dir, 'out');
-  t.diagnostic(execFileSync('python3', [ROOT + 'tools/import_takes.py', zipPath, out], { encoding: 'utf8' }));
+  t.diagnostic(execFileSync('python3', [ROOT + 'tools/import_takes.py', zipPath, out, '--raw'], { encoding: 'utf8' }));
   const voice = readWav(await readFile(join(out, 'voice.wav'))), times = JSON.parse(await readFile(join(out, 'timings.json')));
   assert.equal((await readFile(join(out, 'script.txt'), 'utf8')).trim(), info.text);
   assert.ok(Math.abs(voice.x.length / 48000 - times.end) < 0.01);

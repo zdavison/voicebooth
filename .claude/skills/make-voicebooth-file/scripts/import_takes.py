@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Read the zip that voicebooth exports and join the chosen takes.
 
-    import_takes.py takes.zip OUT_DIR [--allow-missing] [--no-trim]
+    import_takes.py takes.zip OUT_DIR [--allow-missing] [--no-trim] [--raw]
 
 Writes to OUT_DIR:
-    voice.wav      one 48 kHz mono 24-bit file, in the time of the new film
+    voice.wav      one 48 kHz mono 24-bit file, in the time of the new film. With the voice effects if they
+                   were on in the page; --raw takes the voice as it was recorded. Both have the same length and timing.
     script.txt     the final text, a blank line between blocks
     script.json    {"say": ["phrase | phrase | ...", ...], "stress": [[2], ...]}, one entry per block; stress: word numbers from 0
     script-marked.txt   the same text with the stressed words as _word_; build_project.py reads it
@@ -59,6 +60,7 @@ def main():
     ap.add_argument("zip"); ap.add_argument("out")
     ap.add_argument("--allow-missing", action="store_true", help="leave silence for blocks without a take")
     ap.add_argument("--no-trim", action="store_true", help="keep each take whole, with all its quiet")
+    ap.add_argument("--raw", action="store_true", help="the voice as it was recorded, without the effects of the page")
     a = ap.parse_args()
     z = zipfile.ZipFile(a.zip)
     if "voicebooth.json" not in z.namelist():
@@ -70,6 +72,8 @@ def main():
     if missing and not a.allow_missing:
         fail(f"no take for block {', '.join(map(str, missing))}. Record it, or use --allow-missing.")
 
+    taken = [b["take"] for b in d["blocks"] if b["take"]]
+    effects = not a.raw and bool(taken) and all(t.get("processed") for t in taken)      # all parts or none, so that they match
     silence = lambda n: bytes(max(0, n) * WIDTH)
     pcm, words, captions, thoughts, notes = bytearray(), [], [], [], []
     pos = lambda: len(pcm) // WIDTH
@@ -80,7 +84,9 @@ def main():
         begin = speech_end + round(gap * RATE)                  # sample where this block's speech begins
         after = blocks[i + 1]["gap_before"] if i + 1 < len(blocks) else d["tail"]
         if b["take"]:
-            raw = read_wav(z, b["take"]["file"])
+            raw = read_wav(z, b["take"]["processed" if effects else "file"])
+            if effects and z.getinfo(b["take"]["processed"]).file_size != z.getinfo(b["take"]["file"]).file_size:
+                fail(f"block {b['number']}: the voice with effects has another length than the raw one. Use --raw.")
             frames = len(raw) // WIDTH
             s, e = (0, frames) if a.no_trim else (round(x * RATE) for x in b["take"]["speech"])
             if e - frames <= RATE // 1000:                      # the times are rounded to 1 ms
@@ -117,6 +123,11 @@ def main():
                           "thoughts": thoughts, "words": words, "captions": captions})
 
     print(f"{out / 'voice.wav'}: {pos() / RATE:.2f} s, {len(blocks) - len(missing)} of {len(blocks)} blocks recorded")
+    fx = d.get("effects") or {}
+    if effects:
+        print(f"  voice with effects: de-ess {fx.get('deess')}, compress {fx.get('comp')}, tone {fx.get('tone')} (50 is the default). --raw gives the voice as recorded.")
+    else:
+        print("  raw voice" + (", as asked" if a.raw else ", the effects did not work in that browser" if fx.get("problem") else ", the effects were off" if fx else ""))
     for b in blocks:
         if b["take"]:
             made = b["take"].get("pieces")

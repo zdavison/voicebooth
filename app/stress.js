@@ -1,5 +1,5 @@
 // Stressed words are written as _word_ where somebody types. Everywhere else they are numbers of words, and the text has no underscores.
-import { split, tidy } from './text.js?v=13';
+import { split, tidy } from './text.js?v=14';
 const MARK = /(^|[^\p{L}\p{N}_])_(?=[^\s_])([^_]*[^\s_])_(?![\p{L}\p{N}_])/gu, OUTSIDE = /^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/u;
 
 /** Typed text to {text, stress}. One underscore alone, or one inside a word, is only a character. */

@@ -1,20 +1,21 @@
-import { readZip, writeZip } from './zip.js?v=13';
-import { RATE, encodeWav, decodeWav, analyse, join } from './sound.js?v=13';
-import { tidy, split as wordsIn, roughBlocks, reword, relay, spread, linesOf, marksOf, windowOf, homeOf, alike, phraseList, keyOf } from './text.js?v=13';
-import { judge } from './fit.js?v=13';
-import { parse, write, toggle } from './stress.js?v=13';
-import { Ear } from './voice.js?v=13';
-import { align } from './align.js?v=13';
-import { match } from './match.js?v=13';
-import { whole, without, pieces, render, ties, toTake, toFilm, put, move, split, snap, takeAt, same, gapsOf, History } from './comp.js?v=13';
-import { Wave } from './wave.js?v=13';
-import { Tracks } from './tracks.js?v=13';
-import * as store from './store.js?v=13';
-import { Mic, IOS, PHONE, APPLE, soundFor } from './mic.js?v=13';
-import { Player, seek } from './player.js?v=13';
+import { readZip, writeZip } from './zip.js?v=14';
+import { RATE, encodeWav, decodeWav, analyse, join } from './sound.js?v=14';
+import { tidy, split as wordsIn, roughBlocks, reword, relay, spread, linesOf, marksOf, windowOf, homeOf, alike, phraseList, keyOf } from './text.js?v=14';
+import { judge } from './fit.js?v=14';
+import { parse, write, toggle } from './stress.js?v=14';
+import { Ear } from './voice.js?v=14';
+import { align } from './align.js?v=14';
+import { match } from './match.js?v=14';
+import { whole, without, pieces, render, ties, toTake, toFilm, put, move, split, snap, takeAt, same, gapsOf, History } from './comp.js?v=14';
+import { Wave } from './wave.js?v=14';
+import { Tracks } from './tracks.js?v=14';
+import * as store from './store.js?v=14';
+import { Mic, IOS, PHONE, APPLE, soundFor } from './mic.js?v=14';
+import { Rack, DEFAULTS, clean, numbers } from './fx.js?v=14';
+import { Player, seek } from './player.js?v=14';
 
 // Right after an update a browser may still hold the old index.html and run it with this new program. Then the page is loaded fresh, once.
-const VERSION = '13';
+const VERSION = '14';
 if (new URL(import.meta.url).searchParams.get('v') !== VERSION) {
   let tried; try { tried = sessionStorage.fresh; sessionStorage.fresh = VERSION; } catch { tried = VERSION; }
   if (tried !== VERSION) { await fetch(location.pathname, { cache: 'reload' }).catch(() => {}); location.reload(); await new Promise(() => {}); }
@@ -40,6 +41,8 @@ let head = 0;              // where the playhead stands, in film time
 let hearing = false;       // the guide voice is heard instead of the result
 let comping = false;       // phone: the screen with all takes is open
 let filmView = false, snapping = true;
+let fx = { ...DEFAULTS }, fxFault = '';                    // the voice effects of this project
+const rack = new Rack();
 let guideWave = null, live = null, spans = [], drawn = '';
 let history_ = new History();
 const LONGEST = 300;       // seconds; a forgotten recording stops here
@@ -109,7 +112,7 @@ async function loadProject(file, job = {}) {
     return { key: keyOf(b.text) + (n > 1 ? '-' + n : ''), first, now: first, takes: [], chosen: null, comp: null, byHand: false, gone: new Map() };
   });
   const next = { ...p, blocks, old: [], file };
-  let keep = !job.unsaved;
+  let keep = !job.unsaved, setting = { ...DEFAULTS };
   if (keep) try {
     const [saved, takes] = [await store.get('state', p.id), await store.takesOf(p.id)];
     for (const t of takes.sort((a, b) => a.made - b.made)) { const b = blocks.find(b => b.key === t.block); (b && (t.only === undefined || linesOf(b.first)[t.only] === t.was) ? b.takes : next.old).push(t); }
@@ -121,6 +124,7 @@ async function loadProject(file, job = {}) {
       b.comp = without(s?.comp, id => b.takes.some(t => t.id === id), b.chosen);
     }
     speed = saved?.speed || 1;
+    setting = clean(saved?.fx);
     if (typeof saved?.fixed === 'boolean') next.film_fixed = saved.fixed;
   } catch (e) { if (e instanceof store.Blocked) throw e; keep = false; }
   if (job.off) return;
@@ -130,7 +134,7 @@ async function loadProject(file, job = {}) {
   if (url) URL.revokeObjectURL(url);
   url = link;
   guideTrack = guideWave = null;
-  selection = null; hearing = comping = filmView = false; history_ = new History(); cache.clear();
+  selection = null; hearing = comping = filmView = false; history_ = new History(); cache.clear(); rack.clear(); fx = setting; showFx();
   for (const b of blocks) for (const t of b.takes) if (t.wave) t.wave = Object.assign(new Wave(0), t.wave);
   project = next;
   project.videoBlob = clipBlob;
@@ -236,7 +240,7 @@ async function showRecent() {
 async function saveState() {
   if (!saving) return;
   try {
-    await store.put('state', { id: project.id, speed, fixed: !!project.film_fixed, blocks: Object.fromEntries(project.blocks.map(b =>
+    await store.put('state', { id: project.id, speed, fixed: !!project.film_fixed, fx, blocks: Object.fromEntries(project.blocks.map(b =>
       [b.key, { text: b.now === b.first ? null : b.now.text, lines: b.now.lines, marks: b.now.marks || undefined, chosen: b.chosen, comp: b.comp || undefined, byHand: b.byHand }])) });
   } catch { storageFailed(); }
 }
@@ -290,6 +294,7 @@ function buttons() {
   const last = project.blocks.every(done);
   const send = [canShare() ? 'share' : 'save', sendWord(), 'S'], next = ['next', 'Next part', state === 'rec' ? 'Space' : 'Down'];
   put($('next'), film ? send : state === 'rec' && more ? next : idle && done(b) ? (last ? ['', 'Finish', '', 'Finish'] : next) : on ? next : '', on && !film && !(state === 'rec' && more) && !(idle && (done(b) || current + 1 < project.blocks.length)));
+  $('fxOpen').disabled = !(idle || state === 'take' || film || state === 'guide'); if (taking && !$('fx').hidden) openFx(false);
   for (const e of ['leave', 'parts', 'more', 'notes', 'toRecord', 'filmTop', 'exportTop']) $(e).disabled = !(idle || (e === 'parts' && film));
   const some = project.blocks.some(b => b.takes.length);
   if (!some) $('filmTop').disabled = $('exportTop').disabled = true;
@@ -322,6 +327,7 @@ function arrange() {
   const on = wide.matches, put = (id, to, before) => $(to).insertBefore($(id), before ? $(before) : null);
   body.classList.toggle('wide', on);
   document.querySelectorAll('dialog[open]').forEach(d => { if (['takesBox', 'notesBox', 'menu'].includes(d.id)) d.close(); });
+  put('fxOpen', on ? 'acts' : 'line', on ? 'filmTop' : 'level');
   if (on) { put('looks', 'head', 'acts'); put('tools', 'head', 'looks'); put('live', 'fields'); put('plan', 'fields'); put('line', 'fields'); put('noteText', 'side', 'sideParts'); comping = false; }
   else { put('live', 'head', 'tools'); put('plan', 'head', 'tools'); put('line', 'foot', 'keys'); put('noteText', 'notesBox'); filmView = false; }
   for (const id of ['foot', 'side', 'head', 'strip', 'tracks']) $(id).style.cssText = '';
@@ -444,7 +450,7 @@ function redraw() {
   tracks.head = head;
   tracks.layout();
   marks();
-  placeChange();
+  placeChange(); placeFx();
   if ($('tracks').classList.contains('flow')) fit();
 }
 /** The chosen phrases and the colour of the take of each. */
@@ -498,6 +504,7 @@ async function prepare(p) {
       if (i === current || filmView) redraw();
       await wait(0);
     }
+    warm(p);
   } finally { preparing = null; if (me.again && project) prepare(project); }
 }
 const cache = new Map();                                   // samples of the takes of the part on screen
@@ -1054,7 +1061,7 @@ async function sounding(me) {
     $('strip').style.setProperty('--done', Math.max(0, Math.min(1, (f - w0) / (w1 - w0))));
     if (f >= me.stop) end();
   };
-  return { samples: r.samples, map, ontime, onend: end, place };
+  return { samples: guide ? r.samples : await voiced(partOf(b), r.samples), map, ontime, onend: end, place };
 }
 /** After a change while it plays: the new sound goes on at the same word, without a gap. */
 async function hear_() {
@@ -1077,11 +1084,14 @@ async function playTake(b, t) {
   const wav = await soundOf(t).catch(() => null);
   if (session !== me) return;
   if (!wav) { halt(); return say('This take is not stored any more.'); }
-  const samples = decodeWav(wav);
-  player.play(samples, s => {
+  const samples = decodeWav(wav), part = { key: t.id, get: async () => samples }, sound = await voiced(part, samples);
+  if (session !== me) return;
+  const rest_ = [s => {
     const at = from + (s - t.pre) * t.speed;
     return s < t.pre ? { at: from, rate: 0 } : at >= to ? { at: to, rate: 0 } : { at, rate: t.speed };
-  }, s => { const f = from + (s - t.pre) * t.speed; if (words.words.length === spans.length) highlight(words, f); if (tracks.drag?.kind !== 'head') tracks.moveHead(head = Math.max(from, Math.min(to, f)), true); timer(Math.max(0, Math.min(s, t.speech[1]) - t.speech[0]), t.only === undefined ? planned(b) : t.spoken); }, () => { head = from; halt(); jump(from); });
+  }, s => { const f = from + (s - t.pre) * t.speed; if (words.words.length === spans.length) highlight(words, f); if (tracks.drag?.kind !== 'head') tracks.moveHead(head = Math.max(from, Math.min(to, f)), true); timer(Math.max(0, Math.min(s, t.speech[1]) - t.speech[0]), t.only === undefined ? planned(b) : t.spoken); }, () => { head = from; halt(); jump(from); }];
+  me.tune = async () => { const x = await voiced(part, samples); if (session === me) player.swap(x, ...rest_); };
+  player.play(sound, ...rest_);
 }
 
 async function hearGuide() {
@@ -1149,6 +1159,79 @@ function asHeard(b, result) {
   return relay(b.first, lines, lines.map((x, k) => alike(x, now[k]) && wordsIn(x).length === wordsIn(now[k]).length ? marks[k] : null));
 }
 
+/* ---------- Effects ---------- */
+
+/** The result of a part, for the effects. The key changes when the sound does. */
+function partOf(b) {
+  const c = decision(b), used = b.takes.filter(t => c.takes.includes(t.id));
+  return { key: used.length < 2 ? used[0].id : JSON.stringify([c, used.map(t => t.times?.flat().reduce((n, x) => n + x, 0))]), get: async () => (await resultOf(b)).samples };
+}
+/** One plan for all parts. extra: a take that is not in the result, if there is no result yet. Null: no effects in this browser, everything stays raw. */
+async function planFx(extra, pause) {
+  const parts = [];
+  for (const b of project.blocks) if (done(b)) { if (mixed(b)) await resultOf(b); parts.push(partOf(b)); }
+  try { return await rack.plan(parts.length ? parts : extra ? [extra] : [], fx, pause); }
+  catch (e) {
+    if (!fx.on) return null;
+    fxFault = String(e?.message || e).slice(0, 200); showFx();
+    return null;
+  }
+}
+/** What is heard: with effects, or raw and equally loud. */
+async function voiced(part, raw, plan) {
+  plan ??= await planFx(part);
+  try { return plan ? await rack.play(part, plan) : raw; } catch { return raw; }
+}
+/** Made before somebody listens, but never beside a recording. */
+async function warm(p) {
+  if (p.blocks.some(done)) await planFx(null, async () => { do await wait(0); while (state === 'rec' || state === 'wait'); }).catch(() => {});
+}
+function showFx() {
+  dress($('fxOpen'), fx.on && !fxFault ? 'fx' : 'nofx');
+  $('fxOpen').setAttribute('aria-label', 'Effects, ' + (fx.on && !fxFault ? 'on' : 'off')); $('fxOpen').title = 'Effects';
+  $('fxOn').setAttribute('aria-pressed', fx.on); $('fxOff').setAttribute('aria-pressed', !fx.on); $('fxOn').title = $('fxOff').title = wide.matches ? 'On or off (F)' : '';
+  for (const [id, k] of [['fxDeess', 'deess'], ['fxComp', 'comp'], ['fxTone', 'tone']]) { $(id).value = fx[k]; $(id).disabled = !fx.on; $(id).nextElementSibling.textContent = fx[k]; }
+  $('fxReset').disabled = ['deess', 'comp', 'tone'].every(k => fx[k] === DEFAULTS[k]) && fx.on;
+  $('fxNote').textContent = fxFault ? 'They do not work in this browser.' : '';
+}
+let tuning = 0, later = 0;
+/** A change is heard at once, in what plays now. A slider waits until it rests for a moment. */
+function setFx(change, slow = false) {
+  fx = clean({ ...fx, ...change });
+  if (change.on) fxFault = '';
+  showFx();
+  clearTimeout(later);
+  later = setTimeout(async () => {
+    const me = ++tuning, now = session;
+    saveState();
+    if (now?.go && state === 'take') await hear_(); else if (now?.tune && (state === 'take' || state === 'film')) await now.tune().catch(() => {}); else if (project) warm(project);
+    if (me !== tuning) return;
+  }, slow ? 140 : 0);
+}
+function openFx(on) {
+  if (on && !(state === 'idle' || state === 'take' || state === 'film' || state === 'guide')) return;
+  const inside = $('fx').contains(document.activeElement);
+  $('fx').hidden = !on;
+  $('fxOpen').setAttribute('aria-expanded', on);
+  if (on) { closeChange(true); showFx(); placeFx(); $(fx.on ? 'fxOn' : 'fxOff').focus({ preventScroll: true }); } else if (inside) $('fxOpen').focus({ preventScroll: true });
+}
+/** Phone: above the buttons, or beside them if the phone lies on its side. */
+function placeFx() {
+  const e = $('fx');
+  if (e.hidden) return;
+  if (wide.matches) { e.style.cssText = ''; return; }
+  const f = $('foot').getBoundingClientRect(), side = innerWidth > innerHeight;
+  Object.assign(e.style, side ? { right: innerWidth - f.left + 'px', bottom: '0' } : { right: '0', bottom: innerHeight - f.top + 'px' });
+}
+$('fxOpen').onclick = () => openFx($('fx').hidden);
+$('fxClose').onclick = () => openFx(false);
+$('fxOn').onclick = () => setFx({ on: true });
+$('fxOff').onclick = () => setFx({ on: false });
+$('fxReset').onclick = () => { setFx({ ...DEFAULTS }); $('fxOn').focus(); };
+$('fxDeess').oninput = e => setFx({ deess: +e.target.value }, true);
+$('fxComp').oninput = e => setFx({ comp: +e.target.value }, true);
+$('fxTone').oninput = e => setFx({ tone: +e.target.value }, true);
+
 /* ---------- The whole film ---------- */
 
 async function guideSamples() {
@@ -1163,12 +1246,12 @@ async function guideSamples() {
 let reel = null;
 async function buildReel() {
   const guide = project.blocks.some(b => !done(b)) ? await guideSamples() : null;
-  const parts = [];
+  const parts = [], plan = await planFx();
   for (const [i, b] of project.blocks.entries()) parts.push(await part(b, i));
   async function part(b, i) {
     const t = await resultOf(b), w = b.first.words;
     const base = { gap: gapBefore(i), planned: planned(b) };
-    if (t) return { ...base, samples: t.samples, speech: t.speech, shown: asHeard(b, t) };
+    if (t) return { ...base, samples: await voiced(partOf(b), t.samples, plan), speech: t.speech, shown: asHeard(b, t) };
     if (guide) return { ...base, samples: guide, speech: [w[0][0], w.at(-1)[1]] };
     return { ...base, speech: null };
   }
@@ -1201,7 +1284,9 @@ async function playFilm(from) {
   me.part = -1;
   setState('film');
   setTimeout(() => { if (session === me) { me.starting = false; buttons(); } }, 1800);
-  await player.play(cut, s => reel.map(s + from), s => filmAt(me, s + from), () => { if (session === me) { me.starting = false; me.ended = true; buttons(); } });
+  const rest_ = [s => reel.map(s + from), s => filmAt(me, s + from), () => { if (session === me) { me.starting = false; me.ended = true; buttons(); } }];
+  me.tune = async () => { const next = await buildReel(); if (session === me) { reel = next; player.swap(next.samples.subarray(Math.round(from * RATE)), ...rest_); } };
+  await player.play(cut, ...rest_);
 }
 function filmAt(me, s) {
   if (session !== me) return;
@@ -1243,6 +1328,7 @@ function openExport() {
   const lines = project.blocks.map((b, i) => { const t = mixed(b) ? null : chosen(b); return !t ? '' : t.problem ? `Part ${i + 1}: ${t.problem}` : ''; }).filter(Boolean);
   project.blocks.forEach((b, i) => { const n = behind(b).length; if (n) lines.push(`Part ${i + 1}: ${n === 1 ? 'one phrase has' : n + ' phrases have'} the old words.`); });
   if (missing.length) lines.unshift(missing.length > 1 ? `Parts ${missing.join(', ')} have no take.` : `Part ${missing[0]} has no take.`);
+  if (fxFault && fx.on) lines.push('Effects do not work in this browser. The voice is sent without them.');
   $('exportList').replaceChildren(...lines.map(textContent => node('li', { textContent })));
   $('exportDone').textContent = '';
   $('exportTitle').textContent = sendWord();
@@ -1257,7 +1343,7 @@ export async function makeZip() {
   const r = x => Math.round(x * 1000) / 1000, two = n => String(n).padStart(2, '0'), files = [];
   const about = (t, file) => ({ file, number: t.number, length: r(t.length), speech: t.speech.map(r), spoken: r(t.spoken), pace: t.speed,
     picture_starts: t.pre, ...(t.start === undefined ? {} : { film_starts: r(t.start) }), peak_db: r(t.peak), level_db: r(t.level), lost_samples: t.lost, cut_off: !!t.cut, voice_processing: t.processed ?? null, problem: t.problem, recorded: new Date(t.made).toISOString() });
-  const blocks = [];
+  const blocks = [], plan = await planFx();
   for (const [i, b] of project.blocks.entries()) {
     const c = mixed(b), t = c ? null : chosen(b), sound = await resultOf(b), w = sound ? asHeard(b, sound) : b.now;
     const plan0 = w.words[0][0], raw = new Map(), other = b.takes.filter(x => x !== t).map(x => {
@@ -1277,6 +1363,8 @@ export async function makeZip() {
         peak_db: r(peak), level_db: r(level), problem, pieces: sound.pieces.map(p => ({ take: byId(p.take).number, file: raw.get(p.take), from: r(p.from), to: r(p.to), at: r(p.at),
           text: sound.words.slice(p.first, p.first + p.count).map(x => x[2]).join(' ') })), film_cuts: c.cuts.map(r) };
     }
+    // The same take with effects: as long as the raw one, sample for sample at the same time.
+    if (take && plan?.on) { take.processed = `processed/block-${two(i + 1)}.wav`; files.push([take.processed, async () => encodeWav(await rack.final(partOf(b), plan))]); }
     // Rough times inside the take, from its pauses.
     const words = sound ? sound.words.map(([s, e, x]) => [r(s), r(e), x]) : w.words.map(([s, e, x]) => [r(s - plan0), r(e - plan0), x]);
     const was = linesOf(b.first), now = linesOf(b.now), said = sound && linesOf(w), changes = was.flatMap((original, k) => now[k] === original && (!said || said[k] === original) ? [] : [{ phrase: k + 1, original, text: now[k], recorded: !!said && alike(said[k], now[k]), ...(said && !alike(said[k], now[k]) ? { heard: said[k] } : {}) }]);
@@ -1286,7 +1374,7 @@ export async function makeZip() {
   }
   const old = project.old.map((t, i) => { const file = `other-takes/old-script-${two(i + 1)}.wav`; files.push([file, () => soundOf(t)]); return { ...about(t, file), text: t.text }; });
   const info = { format: 'voicebooth-takes', version: 1, project: project.id, title: project.title, exported: new Date().toISOString(),
-    sample_rate: RATE, text: blocks.map(b => b.text).join('\n\n'), film_length: project.length, film_fixed: !!project.film_fixed, tail: r(tail()), blocks, old_script_takes: old };
+    sample_rate: RATE, text: blocks.map(b => b.text).join('\n\n'), film_length: project.length, film_fixed: !!project.film_fixed, effects: { ...fx, on: !!plan?.on, ...(plan?.on ? { gain_in_db: plan.db, gain_out_db: plan.out, used: numbers(fx), de_esser: 'Airwindows DeEss' } : {}), ...(fxFault ? { problem: fxFault } : {}) }, tail: r(tail()), blocks, old_script_takes: old };
   return writeZip([['voicebooth.json', JSON.stringify(info, null, 1)], ...files]);
 }
 
@@ -1568,6 +1656,7 @@ row('erase', () => {
     try { await store.eraseTakes(project.id); } catch { return storageFailed(); }
     project.old = [];
     for (const b of project.blocks) { b.takes = []; b.chosen = null; b.comp = null; b.byHand = false; b.result = null; b.gone.clear(); }
+    rack.clear();
     history_ = new History(); selection = null; comping = false;
     saveState(); say(''); show();
   };
@@ -1578,9 +1667,9 @@ $('leave').onclick = () => { if (state !== 'busy') history.back(); };
 addEventListener('popstate', () => {
   if (body.dataset.view !== 'booth') { if (history.state?.booth) history.back(); return; }
   const box = document.querySelector('dialog[open]');
-  if (box || change || state !== 'idle' || comping) {
+  if (box || change || !$('fx').hidden || state !== 'idle' || comping) {
     history.pushState({ booth: true }, '');
-    if (box) box.close(); else if (change) closeChange(false); else if (state === 'idle') setComping(false); else if (state === 'rec') finish(false, 'You went back.'); else if (state !== 'busy') halt();
+    if (box) box.close(); else if (!$('fx').hidden) openFx(false); else if (change) closeChange(false); else if (state === 'idle') setComping(false); else if (state === 'rec') finish(false, 'You went back.'); else if (state !== 'busy') halt();
     return;
   }
   mic.close();
@@ -1588,7 +1677,7 @@ addEventListener('popstate', () => {
   lock?.release().catch(() => {});
   video.removeAttribute('src'); video.load();
   URL.revokeObjectURL(url); url = '';
-  project = null;
+  project = null; openFx(false); rack.clear();
   try { delete sessionStorage.voicebooth; } catch {}
   body.dataset.view = 'start';
   document.title = 'voicebooth';
@@ -1605,8 +1694,9 @@ addEventListener('keydown', e => {
     e.preventDefault();
     if (e.repeat) return;
     if (state === 'rec' && session.all) finish(true); else main();
-  } else if (e.key === 'Escape') { if (state === 'idle' && selection) { selection = null; mark(); } else quit(); }
-  else if (e.target.id === 'speed') return;
+  } else if (e.key === 'Escape') { if (!$('fx').hidden && state !== 'rec' && state !== 'wait' && (state === 'idle' || $('fx').contains(document.activeElement))) openFx(false); else if (state === 'idle' && selection) { selection = null; mark(); } else quit(); }
+  else if (e.target.type === 'range') return;
+  else if (e.key === 'f' && (edit || state === 'idle' || state === 'film' || state === 'take')) setFx({ on: !fx.on });
   else if (e.key === 'ArrowDown') { e.preventDefault(); go(current + 1); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); go(current - 1); }
   else if (edit && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); }

@@ -83,6 +83,30 @@ Press record and take your time. The film, the words and the wave stand still at
 - The example in the headphones starts with your voice, too.
 - All of this happens in the browser. No sound is sent anywhere.
 
+## Voice effects
+
+They are on from the start, and the defaults are meant to be left alone. The button with three sliders opens them: **On** and **Off**, **De-ess** (softer s and sh), **Compress** (loud and quiet words closer together), **Tone** (less boxy, clearer) and **Reset**. On a computer F switches them on and off, also while it plays.
+
+- Takes always stay as they were recorded. The effects make a copy when you listen or send, so you can change your mind at any time. The waves show the recorded sound.
+- One setting for all parts, and one gain for the whole film. A part that was recorded much more quietly than the others stays quieter, but less so.
+- On and off play equally loud in the page. So you hear the difference and not just more volume. The voice that is sent with effects has a set loudness (-17 LUFS in one channel, about -14 on two speakers), with peaks below -1 dB.
+- The file you send has both: the raw voice as always, and the voice with effects in `processed/`, with the same length and timing.
+- There is no noise gate, no reverb and no noise reduction. A noisy room becomes more audible in the pauses, by about 5 dB. Then turn **Compress** down.
+
+The order is: one gain to a working level, high-pass at 80 Hz, tone (a cut at 300 Hz, a lift at 3.5 kHz), compressor, de-esser, one gain to the final level with a peak limiter. Filters and compressor are those of the browser. The de-esser is the original [Airwindows](https://www.airwindows.com) DeEss by Chris Johnson, unchanged, compiled to WebAssembly (`app/deess.wasm`, 38 KB; source, licence and build script in `tools/deess`).
+
+Measured with 39 readers from [LibriVox](https://librivox.org), high and low voices, sharp and soft s, 40 seconds each, with the defaults:
+
+| | |
+|---|---|
+| Sharp s, against the vowels | The de-esser takes 7 dB off the sharpest third of the readers, 6 dB off the middle, 3 dB off the softest. |
+| Speech without s | Changes by 0.1 dB on average, 0.5 dB at most. For one reader the range from 2 to 4.5 kHz lost 2.7 dB. |
+| Loud and quiet words | The range goes from 10.9 to 8.2 dB. |
+| Loudness of the file | -17.0 to -17.2 LUFS, also with a very quiet or very loud microphone. Peaks stay below -1 dB. |
+| Soft s | Gets about 3 dB louder against the vowels, because the tone and the compressor lift it more than the de-esser lowers it. |
+
+These are measurements, not a listening test.
+
 ## Good to know
 
 - If the screen locks, a call comes or another app opens, the recording stops. That take is marked "Cut off" and is not used unless you choose it. Finished takes are never touched. If the phone drops the page, it opens again where you were.
@@ -106,6 +130,7 @@ Hold the mouse over a button to see its name and its key.
 | C | Split at the red line. |
 | E | Rewrite the chosen phrase. Enter saves, Ctrl Enter saves and records it. |
 | R | Record only the chosen phrase. |
+| F | Effects on or off. |
 | Ctrl Z, Ctrl Shift Z | Undo, redo. |
 | + and - | Zoom. |
 | Esc | Throw the running take away, choose nothing, or close. |
@@ -191,18 +216,19 @@ Times are seconds of the film. `phrases`, `breaths` and `stress` are word number
 python3 tools/import_takes.py demo-voice-2026-01-31.zip out/
 ```
 
-Python standard library only. It cuts the result of each part to its speech, puts the takes one after another with the planned pauses, and writes `voice.wav` (48 kHz, mono, 24-bit), `script.txt`, `script.json` (`{"say": ["phrase | phrase", ...], "stress": [[2], ...]}`, stressed words as numbers from 0), `script-marked.txt` (the same text with the stressed words as `_word_`; the build program reads it) and `timings.json` (`words`, `captions`, `thoughts`, `end`; the times are rough, run your own aligner for exact ones). It stops if a block has no take, unless you add `--allow-missing`. `--no-trim` keeps takes whole.
+Python standard library only. It cuts the result of each part to its speech, puts the takes one after another with the planned pauses, and writes `voice.wav` (48 kHz, mono, 24-bit), `script.txt`, `script.json` (`{"say": ["phrase | phrase", ...], "stress": [[2], ...]}`, stressed words as numbers from 0), `script-marked.txt` (the same text with the stressed words as `_word_`; the build program reads it) and `timings.json` (`words`, `captions`, `thoughts`, `end`; the times are rough, run your own aligner for exact ones). It stops if a block has no take, unless you add `--allow-missing`. If the effects were on, it takes the voice with effects; `--raw` takes the recorded one. `--no-trim` keeps takes whole.
 
 ### The zip
 
 ```
 voicebooth.json
 chosen/block-01.wav              the result, one for each recorded block
+processed/block-01.wav           the same with voice effects, only if they are on
 other-takes/block-01-take-02.wav
 other-takes/old-script-01.wav
 ```
 
-`voicebooth.json` has `format` (`voicebooth-takes`), `version`, `project`, `title`, `text` (the final script), `film_length`, `film_fixed`, `tail` (seconds after the last word) and `blocks`. Each block:
+`voicebooth.json` has `format` (`voicebooth-takes`), `version`, `project`, `title`, `text` (the final script), `film_length`, `film_fixed`, `tail` (seconds after the last word), `effects` (the settings of the voice effects) and `blocks`. Each block:
 
 | Field | Meaning |
 |---|---|
@@ -211,20 +237,21 @@ other-takes/old-script-01.wav
 | `planned`, `gap_before`, `film` | Planned length, planned pause before the block, and its place in the guide film. Seconds. |
 | `take` | `null`, or `file`, `number`, `length`, `speech` (`[from, to]` in the WAV), `spoken` (its length), `pace` (1 is the planned speed), `picture_starts` (where in the WAV the picture started; the sound before it is kept for early voices), `peak_db`, `level_db`, `lost_samples`, `cut_off` (the phone ended the take), `voice_processing` (`false`: the browser says the sound is raw; `null`: it does not say), `problem`, `recorded`. |
 | `phrases`, `words` | Rough times inside the WAV of `take`. They follow the pauses and the sound of the takes, also across cuts. |
+| `take.processed` | Only with voice effects on: the file with the effects. Same length and same timing as `file`. |
 | `take.pieces` | Only if the result is made from several takes: for each piece `take` (number), `file`, `from` and `to` (seconds in that file), `at` (where it starts in the result) and `text`. |
 | `take.film_cuts` | The same cuts in seconds of the film. |
 | `other_takes` | As `take`, with the `text` of each. If the result is made from several takes, all of them are here, untouched. A take of a single phrase has its number in `phrase` and `film_starts`, the second of the film where it began. |
 
-The WAV files are raw: 48 kHz, mono, 24-bit, with echo cancellation, noise suppression and automatic gain switched off, and never the guide voice, except what the microphone hears. Use headphones with the guide.
+The WAV files in `chosen` and `other-takes` are raw: 48 kHz, mono, 24-bit, with echo cancellation, noise suppression and automatic gain switched off, and never the guide voice, except what the microphone hears. Use headphones with the guide.
 
 ## Browsers
 
 | | State |
 |---|---|
-| Chromium, computer and phone size (360 to 430 wide, and on its side) | Tested on Linux by touch, mouse and keys, with a fake microphone: recording without lost samples, the start by voice, tracks and cuts, rewriting a phrase and recording only that one, change of take without a gap, picture and sound within one picture of the film, interruptions, sharing, export, import. |
-| WebKit, phone size | Tested on Linux with a tone as the microphone, also the tracks, rewriting and the start by voice. This is the engine of Safari, not Safari on an iPhone: no real microphone, share sheet or file picker. Some builds stop films above about 1 MB that come from a `blob:` address. The page notices and gives them the film as a `data:` address. |
+| Chromium, computer and phone size (360 to 430 wide, and on its side) | Tested on Linux by touch, mouse and keys, with a fake microphone: recording without lost samples, the start by voice, tracks and cuts, rewriting a phrase and recording only that one, change of take without a gap, picture and sound within one picture of the film, interruptions, sharing, voice effects, export, import. |
+| WebKit, phone size | Tested on Linux with a tone as the microphone, also the tracks, rewriting, voice effects and the start by voice. This is the engine of Safari, not Safari on an iPhone: no real microphone, share sheet or file picker. Some builds stop films above about 1 MB that come from a `blob:` address. The page notices and gives them the film as a `data:` address. |
 | A real iPhone, a real Android phone, a real Mac | Not tested yet. |
-| Firefox, computer | Tested on Linux with a fake microphone: opening, recording without holes, the start by voice, the three views, tracks and cuts, rewriting, listening, reload, the film, export, import. It needs a sound output (speakers or headphones), also to record. After the first take it asks whether the page may keep its data; recording goes on whatever you answer. |
+| Firefox, computer | Tested on Linux with a fake microphone: opening, recording without holes, the start by voice, the three views, tracks and cuts, rewriting, listening, reload, the film, voice effects, export, import. It needs a sound output (speakers or headphones), also to record. After the first take it asks whether the page may keep its data; recording goes on whatever you answer. |
 
 ## Work on it
 

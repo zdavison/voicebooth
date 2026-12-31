@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; media-src blob: data:; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; media-src blob: data:; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#081120">
@@ -11,8 +11,8 @@
 <meta name="description" content="Record a voiceover in time with a film, one block of the script at a time.">
 <meta name="format-detection" content="telephone=no">
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=13">
-<script type="module" src="app/app.js?v=13"></script>
+<link rel="stylesheet" href="style.css?v=14">
+<script type="module" src="app/app.js?v=14"></script>
 </head>
 <body data-view="start" data-state="idle">
 <noscript>voicebooth needs JavaScript.</noscript>
@@ -34,6 +34,8 @@
   <symbol id="i-split" viewBox="0 0 20 20"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-miterlimit="10" d="M3 3h4v4H3zM3 13h4v4H3zM7 7l10 8M7 13l10-8"/></symbol>
   <symbol id="i-edit" viewBox="0 0 20 20"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-miterlimit="10" d="M3 17v-4L13 3l4 4L7 17zM10 6l4 4"/></symbol>
   <symbol id="i-stress" viewBox="0 0 20 20"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-miterlimit="10" d="M5 3v9h10V3M3 17h14"/></symbol>
+  <symbol id="i-fx" viewBox="0 0 20 20"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-miterlimit="10" d="M4 3v6M4 15v2M2 12h4M10 3v2M10 11v6M8 8h4M16 3v8M16 17v0M14 14h4"/></symbol>
+  <symbol id="i-nofx" viewBox="0 0 20 20"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-miterlimit="10" d="M4 3v14M10 3v14M16 3v14M2 18L18 2"/></symbol>
   <symbol id="i-share" viewBox="0 0 20 20"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-miterlimit="10" d="M7 8H4v9h12V8h-3M10 12V2M6 6l4-4 4 4"/></symbol>
   <symbol id="i-save" viewBox="0 0 20 20"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-miterlimit="10" d="M4 12v5h12v-5M10 2v10M6 9l4 4 4-4"/></symbol>
   <symbol id="i-delete" viewBox="0 0 20 20"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-miterlimit="10" d="M3 5h14M7 5V2h6v3M5 5v12h10V5M8 9v4M12 9v4"/></symbol>
@@ -88,11 +90,18 @@
   <footer id="foot">
     <p id="message" role="status" hidden></p>
     <div id="fields"></div>
-    <div id="line"><button id="notes">Notes</button><span id="level" role="status"></span><span id="meter" aria-hidden="true"><span class="lab">Level</span><b><i></i></b></span></div>
+    <div id="line"><button id="notes">Notes</button><button id="fxOpen" aria-controls="fx" aria-expanded="false"></button><span id="level" role="status"></span><span id="meter" aria-hidden="true"><span class="lab">Level</span><b><i></i></b></span></div>
     <div id="keys"><button id="listen"></button><button id="record"><svg aria-hidden="true"><use/></svg><span id="recordText"></span></button><button id="next"></button></div>
   </footer>
   <section id="side" aria-label="Notes"><ol id="sideParts" class="rows"></ol></section>
 </main>
+<section id="fx" hidden aria-label="Effects">
+  <div id="fxTop"><h2>Effects</h2><span role="group" aria-label="Effects"><button id="fxOn">On</button><button id="fxOff">Off</button></span><button id="fxClose" aria-label="Close" title="Close (Esc)"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <label title="Softer s and sh"><span>De-ess</span><input type="range" id="fxDeess" min="0" max="100" step="5"><output for="fxDeess"></output></label>
+  <label title="Loud and quiet words closer together"><span>Compress</span><input type="range" id="fxComp" min="0" max="100" step="5"><output for="fxComp"></output></label>
+  <label title="Less boxy, clearer"><span>Tone</span><input type="range" id="fxTone" min="0" max="100" step="5"><output for="fxTone"></output></label>
+  <div id="fxEnd"><span id="fxNote" role="status"></span><button id="fxReset">Reset</button></div>
+</section>
 <form id="change" hidden aria-label="Rewrite phrase">
   <textarea id="changeText" rows="1" spellcheck="true" enterkeyhint="done" aria-label="Words of this phrase" aria-describedby="changeFit changeSyl changePart"></textarea>
   <div id="changeSide">
