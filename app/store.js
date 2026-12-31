@@ -68,10 +68,10 @@ export const eraseTakes = project => run(['takes', 'sounds'], 'readwrite', t => 
   };
 });
 
-/** Asks the browser to keep the data. Returns what to tell the user, or ''. */
-export async function safety() {
+/** Asks the browser to keep the data; Firefox then asks the user, so nothing may wait for this. Returns what to tell the user, or ''. */
+export async function safety(ask) {
   try {
-    const kept = await navigator.storage.persisted?.() || await navigator.storage.persist?.();
+    const kept = await navigator.storage.persisted?.() || (ask && await navigator.storage.persist?.());
     const { quota = Infinity, usage = 0 } = await navigator.storage.estimate?.() ?? {};
     if (quota - usage < 60e6) return 'Little free space. Send your takes soon.';
     return kept ? '' : 'Your takes are only on this device. Send them when you finish.';

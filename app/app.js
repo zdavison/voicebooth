@@ -1,9 +1,9 @@
-import { readZip, writeZip } from './zip.js?v=5';
-import { RATE, encodeWav, decodeWav, analyse, join } from './sound.js?v=5';
-import { tidy, roughBlocks, reword, phraseList, keyOf } from './text.js?v=5';
-import * as store from './store.js?v=5';
-import { Mic, IOS, PHONE, APPLE, soundFor } from './mic.js?v=5';
-import { Player, seek } from './player.js?v=5';
+import { readZip, writeZip } from './zip.js?v=7';
+import { RATE, encodeWav, decodeWav, analyse, join } from './sound.js?v=7';
+import { tidy, roughBlocks, reword, phraseList, keyOf } from './text.js?v=7';
+import * as store from './store.js?v=7';
+import { Mic, IOS, PHONE, APPLE, soundFor } from './mic.js?v=7';
+import { Player, seek } from './player.js?v=7';
 
 const $ = id => document.getElementById(id);
 const LEAD = 0.5;          // seconds of film before the first word of a block
@@ -16,6 +16,7 @@ let current = 0;           // block on screen
 let state = 'idle';        // idle | count | rec | guide | take | film | busy
 let speed = 1, hear = false, url = '', guideTrack = null, saving = true, lock = null;
 let session = null;        // what is being recorded or shown now
+let asked = false;         // the browser was asked to keep the takes
 let warning = '';          // what the browser says about keeping takes, shown once after a take
 let tip = '';              // about the microphone, shown after a take
 let armed = false;         // the user has turned the microphone on; it may sleep between takes
@@ -73,23 +74,9 @@ async function loadProject(file, job = {}) {
     speed = saved?.speed || 1;
   } catch (e) { if (e instanceof store.Blocked) throw e; keep = false; }
   if (job.off) return;
-  // The video must play here before anything else is shown.
-  const link = URL.createObjectURL(clipBlob);
-  await new Promise((ok, no) => {
-    const late = setTimeout(ok, 6000);                     // some phones load nothing before the first tap
-    video.onloadedmetadata = () => { clearTimeout(late); ok(); };
-    video.onerror = () => { clearTimeout(late); no(new Error('This browser cannot play the video in the project.')); };
-    video.src = link;
-    video.load();
-  }).catch(e => { URL.revokeObjectURL(link); throw e; });
-  if (job.off) { URL.revokeObjectURL(link); video.removeAttribute('src'); return; }
   saving = keep;
-  video.onerror = null;
-  video.onloadedmetadata = place;
-  if (saving) try {
-    await store.putProject({ id: p.id, title: p.title, file, opened: Date.now() });
-    navigator.storage?.persist?.().catch(() => {});
-  } catch { saving = false; }
+  // The words are shown at once. The film, the saving of the file and the question of the browser about storage come after.
+  const link = URL.createObjectURL(clipBlob);
   if (url) URL.revokeObjectURL(url);
   url = link;
   guideTrack = null;
@@ -100,10 +87,13 @@ async function loadProject(file, job = {}) {
   current = Math.max(0, blocks.findIndex(b => !done(b)));
   if (!history.state?.booth) history.pushState({ booth: true }, '');
   try { if (saving) sessionStorage.voicebooth = p.id; } catch {}
-  store.safety().then(t => { warning = t; });
+  store.safety(false).then(t => { warning = t; });
   say(saving ? '' : 'Takes cannot be stored here. Send them before you close the page.');
-  await tryFilm();
   show();
+  video.onloadedmetadata = () => { place(); if (state === 'idle') seek(video, clip(current)[0]); tryFilm(); };
+  video.src = link;
+  video.load();
+  if (saving) store.putProject({ id: p.id, title: p.title, file, opened: Date.now() }).catch(() => { if (project === next) storageFailed(); });
 }
 
 /**
@@ -115,15 +105,18 @@ async function rescue(at) {
   if (!p || p.rescued) return;
   p.rescued = true;
   const data = await new Promise(ok => { setTimeout(ok, 15000, ''); const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = () => ok(''); f.readAsDataURL(p.videoBlob); });
-  if (project !== p || !data) return;
+  if (project !== p) return;
+  if (!data) return noFilm();
   const back = video.currentTime, pace = video.playbackRate;
   await new Promise(ok => { video.addEventListener('loadedmetadata', ok, { once: true }); setTimeout(ok, 4000); video.src = data; video.load(); });
   if (project !== p) return;
   video.playbackRate = pace;
-  await seek(video, at ? at() : back);
+  await seek(video, at ? at() : state === 'idle' ? clip(current)[0] : back);
   if (state === 'rec' || state === 'guide') video.play().catch(() => {});
 }
-video.addEventListener('error', () => { if (project) rescue(session?.now); });
+/** Recording works without the film, so the words stay. */
+function noFilm() { say('This browser cannot play the video. You can still record.'); }
+video.addEventListener('error', () => { if (!project || !video.getAttribute('src')) return; if (project.rescued) noFilm(); else rescue(session?.now); });
 /** True when the film should run but has not moved for a second. */
 function stuck(me) {
   const now = performance.now(), t = video.currentTime;
@@ -132,9 +125,11 @@ function stuck(me) {
 }
 /** Safari: look at a late picture once, so that a film that breaks does so now and not during a take. */
 async function tryFilm() {
-  if (!APPLE) return;
-  await seek(video, project.length * 0.7);
-  if (video.error) await rescue();
+  const p = project;
+  if (!APPLE || p.tried || state !== 'idle') return;
+  p.tried = true;
+  await seek(video, p.length * 0.7);                       // an error here starts the rescue
+  if (project === p && state === 'idle' && !video.error && !p.rescued) await seek(video, clip(current)[0]);
 }
 
 /** A phone may drop the page while you use another app. It then opens again where you were. */
@@ -544,7 +539,9 @@ async function finish(next, note = '') {
   b.takes.push(take);
   // A take that was cut off never goes into the film by itself.
   if (!take.cut && (!b.byHand || !chosen(b))) b.chosen = take.id;
-  const stored = saveTake(take);                           // the screen does not wait for the disk
+  const stored = saveTake(take).then(() => {               // now there is something to keep: Firefox asks the user here
+    if (!asked && saving) { asked = true; store.safety(true).then(t => { warning &&= t; }); }
+  });                           // the screen does not wait for the disk
   saveState();
   setState('idle');
   if (me.all && next && i + 1 < project.blocks.length) {

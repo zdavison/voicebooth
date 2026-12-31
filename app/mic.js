@@ -1,5 +1,5 @@
 // The microphone: opened once, always listening for the level, cut into takes by time.
-import { resample } from './sound.js?v=5';
+import { resample } from './sound.js?v=7';
 
 const UA = navigator.userAgent;
 export const IOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
@@ -56,6 +56,8 @@ export class Mic {
     if (window.MediaStreamTrackProcessor) this.readDirect(); else await this.readThroughContext(stream);
     const late = performance.now() + 3000;
     while (!this.blocks.length && performance.now() < late) await new Promise(r => setTimeout(r, 30));
+    const silent = this.ctx && this.ctx.state !== 'running';   // Firefox without any sound output
+    if (!this.blocks.length && silent && !PHONE) { this.close(); throw new Error('the browser finds no sound output. Connect headphones or speakers, then try again.'); }
     if (!this.blocks.length) { this.close(); throw new Error(PHONE ? 'it sends no sound. Try again.' : 'it sends no sound. Check it in the system settings, or choose another browser.'); }
   }
 

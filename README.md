@@ -132,7 +132,7 @@ The WAV files are raw: 48 kHz, mono, 24-bit, with echo cancellation, noise suppr
 | Chromium, computer and phone size (360 to 430 wide, and on its side) | Tested on Linux by touch and by keys, with a fake microphone: recording without lost samples, picture and sound within one picture of the film, interruptions, sharing, export, import. |
 | WebKit, phone size | Tested on Linux with a tone as the microphone. This is the engine of Safari, not Safari on an iPhone: no real microphone, share sheet or file picker. Some builds stop films above about 1 MB that come from a `blob:` address. The page notices and gives them the film as a `data:` address. |
 | A real iPhone, a real Android phone, a real Mac | Not tested yet. |
-| Firefox | The page and the storage were tried. Recording was not. |
+| Firefox, computer | Tested on Linux with a fake microphone: opening, recording without holes, the three views, listening, reload, the film, export, import. It needs a sound output (speakers or headphones), also to record. After the first take it asks whether the page may keep its data; recording goes on whatever you answer. |
 
 ## Work on it
 
@@ -140,7 +140,7 @@ No build step and no dependencies in the page. `python3 -m http.server` in this 
 
 When you change a file of the page, raise the number after `?v=` everywhere (`index.html`, `app/*.js`), so that no browser mixes old and new files.
 
-Tests: `npm install`, `npx playwright-core install chromium`, `npm test`. They also need `python3`. The WebKit test runs only with `WEBKIT=default` after `npx playwright-core install webkit`. `SITE=https://zdavison.github.io/voicebooth/ npm test` runs the tests against the live page. `python3 tools/make_demo.py` makes the demo again.
+Tests: `npm install`, `npx playwright-core install chromium`, `npm test`. They also need `python3`. The WebKit test runs only with `WEBKIT=default` after `npx playwright-core install webkit`, the Firefox test only with `FIREFOX=default` after `npx playwright-core install firefox`. `SITE=https://zdavison.github.io/voicebooth/ npm test` runs the tests against the live page. `python3 tools/make_demo.py` makes the demo again.
 
 ## Licences
 
