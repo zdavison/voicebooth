@@ -195,7 +195,7 @@ The WAV files are raw: 48 kHz, mono, 24-bit, with echo cancellation, noise suppr
 
 No build step and no dependencies in the page. `python3 -m http.server` in this folder, then open `http://localhost:8000`. (Opening `index.html` as a file does not work, because browsers block modules there.)
 
-When you change a file of the page, raise the number after `?v=` everywhere (`index.html`, `app/*.js`), so that no browser mixes old and new files.
+When you change a file of the page, raise the number after `?v=` everywhere (`index.html`, `app/*.js`) and `VERSION` in `app/app.js`, so that no browser mixes old and new files.
 
 Tests: `npm install`, `npx playwright-core install chromium`, `npm test`. They also need `python3`. The WebKit tests run only with `WEBKIT=default` after `npx playwright-core install webkit`, the Firefox tests only with `FIREFOX=default` after `npx playwright-core install firefox`. `SITE=https://zdavison.github.io/voicebooth/ npm test` runs the tests against the live page. `python3 tools/make_demo.py` makes the demo again.
 

@@ -1,6 +1,6 @@
 // The tracks: time runs down. A ruler, the script, and one lane for the result, each take and the guide voice.
 // It draws what app.js gives it in `model` and reports what the user does. It keeps no decisions of its own.
-import { toTake, toFilm, pieces, snap, gapsOf } from './comp.js?v=9';
+import { toTake, toFilm, pieces, snap, gapsOf } from './comp.js?v=10';
 
 const css = getComputedStyle(document.documentElement), colour = name => css.getPropertyValue('--' + name).trim();
 export const tint = number => 't' + ((number - 1) % 5 + 1);

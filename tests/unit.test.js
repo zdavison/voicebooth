@@ -67,3 +67,9 @@ test('join keeps the planned gaps', () => {
 test('no em dashes in the interface', async () => {
   for (const f of ['.claude/skills/make-voicebooth-file/SKILL.md', '.claude/skills/make-voicebooth-file/format.md', 'index.html', 'app/app.js', 'app/mic.js', 'README.md']) assert.ok(!(await readFile(ROOT + f, 'utf8')).includes('\u2014'), f);
 });
+
+test('one version number everywhere', async () => {
+  const { readFile, readdir } = await import('node:fs/promises'), root = new URL('..', import.meta.url), files = ['index.html', ...(await readdir(new URL('app', root))).map(f => 'app/' + f)];
+  const found = new Set((await Promise.all(files.map(f => readFile(new URL(f, root), 'utf8')))).flatMap(x => [...x.matchAll(/\?v=(\d+)/g), ...x.matchAll(/const VERSION = '(\d+)'/g)].map(m => m[1])));
+  assert.equal(found.size, 1, [...found].join());
+});

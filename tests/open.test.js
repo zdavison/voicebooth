@@ -56,3 +56,17 @@ test('slow answers: visible, can be cancelled, and the next try works', { timeou
   await page.evaluate(() => { Object.defineProperty(document.getElementById('video'), 'src', { set() {}, get: () => '' }); });
   await page.click('#tryDemo'); await opened(page);
 });
+
+test('an old index.html from the cache with the new program: the page loads itself fresh', { timeout: 30000 }, async t => {
+  const s = await site(); t.after(() => s.close());
+  const { page, errors } = await browser(t);
+  let old = 0;
+  await page.route(u => u.pathname === new URL(s.url).pathname, async r => {
+    if (old++) return r.continue();
+    const a = await r.fetch(); await r.fulfill({ response: a, body: (await a.text()).replace(/v=\d+/g, 'v=7').replace('id="tracks"', 'id="gone"') });
+  });
+  await page.goto(s.url);
+  await page.waitForFunction(() => !!document.getElementById('tracks'));
+  await page.click('#tryDemo'); await opened(page);
+  assert.ok(old >= 2); assert.deepEqual(errors, []);
+});

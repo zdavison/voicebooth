@@ -1,5 +1,5 @@
 // What a waveform is drawn from: the lowest and highest sample of every 128. It grows while a take is recorded.
-import { RATE, LOUD } from './sound.js?v=9';
+import { RATE, LOUD } from './sound.js?v=10';
 const BIN = 128;
 
 export class Wave {

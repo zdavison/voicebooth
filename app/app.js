@@ -1,14 +1,21 @@
-import { readZip, writeZip } from './zip.js?v=9';
-import { RATE, encodeWav, decodeWav, analyse, join } from './sound.js?v=9';
-import { tidy, roughBlocks, reword, phraseList, keyOf } from './text.js?v=9';
-import { align } from './align.js?v=9';
-import { match } from './match.js?v=9';
-import { whole, without, render, ties, toTake, toFilm, put, move, split, snap, takeAt, same, gapsOf, History } from './comp.js?v=9';
-import { Wave } from './wave.js?v=9';
-import { Tracks } from './tracks.js?v=9';
-import * as store from './store.js?v=9';
-import { Mic, IOS, PHONE, APPLE, soundFor } from './mic.js?v=9';
-import { Player, seek } from './player.js?v=9';
+import { readZip, writeZip } from './zip.js?v=10';
+import { RATE, encodeWav, decodeWav, analyse, join } from './sound.js?v=10';
+import { tidy, roughBlocks, reword, phraseList, keyOf } from './text.js?v=10';
+import { align } from './align.js?v=10';
+import { match } from './match.js?v=10';
+import { whole, without, render, ties, toTake, toFilm, put, move, split, snap, takeAt, same, gapsOf, History } from './comp.js?v=10';
+import { Wave } from './wave.js?v=10';
+import { Tracks } from './tracks.js?v=10';
+import * as store from './store.js?v=10';
+import { Mic, IOS, PHONE, APPLE, soundFor } from './mic.js?v=10';
+import { Player, seek } from './player.js?v=10';
+
+// Right after an update a browser may still hold the old index.html and run it with this new program. Then the page is loaded fresh, once.
+const VERSION = '10';
+if (new URL(import.meta.url).searchParams.get('v') !== VERSION) {
+  let tried; try { tried = sessionStorage.fresh; sessionStorage.fresh = VERSION; } catch { tried = VERSION; }
+  if (tried !== VERSION) { await fetch(location.pathname, { cache: 'reload' }).catch(() => {}); location.reload(); await new Promise(() => {}); }
+}
 
 const $ = id => document.getElementById(id);
 const LEAD = 0.5;          // seconds of film before the first word of a block

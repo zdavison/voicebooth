@@ -1,7 +1,7 @@
 // Matches two recordings of the same words: which moment in one belongs to which moment in the other.
 // Both are described every 10 ms by the shape of their spectrum (as speech recognisers do), then the cheapest path
 // through both is found (dynamic time warping). Works between two voices too, a little less exactly.
-import { RATE } from './sound.js?v=9';
+import { RATE } from './sound.js?v=10';
 const N = 512, SLOW = RATE / 3, HOP = SLOW / 100, BANDS = 26, KEEP = 13;
 
 const mel = f => 2595 * Math.log10(1 + f / 700), hertz = m => 700 * (10 ** (m / 2595) - 1);

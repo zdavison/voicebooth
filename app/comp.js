@@ -1,7 +1,7 @@
 // The result of a part: which take is heard from where to where.
 // Everything is measured in the time of the film. Takes are faster or slower than the film, so each has a map from
 // film time to its own time, tied at every word. A cut between two words is then a cut between the same words in every take.
-import { RATE } from './sound.js?v=9';
+import { RATE } from './sound.js?v=10';
 const FADE = 0.012, NEAR = 0.06;
 
 /* ---------- The decisions: {cuts: [film time, ...], takes: [id, ...]}, always one take more than cuts ---------- */
