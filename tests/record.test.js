@@ -32,9 +32,9 @@ test('record, retake, edit, reload, preview, export, import', { timeout: 120000 
 
   // Delete and undo.
   await page.click('li[data-take="2"] >> text=Delete');
-  assert.equal(await page.locator('#takes li').count(), 1);
+  await page.waitForFunction(() => document.querySelectorAll('#takes li').length === 1);
   await page.click('#message >> text=Undo');
-  assert.equal(await page.locator('#takes li').count(), 2);
+  await page.waitForFunction(() => document.querySelectorAll('#takes li').length === 2);
 
   // Block 2 with changed words. A space typed in the editor must not record.
   await page.keyboard.press('ArrowRight');
@@ -46,8 +46,7 @@ test('record, retake, edit, reload, preview, export, import', { timeout: 120000 
   await take(page, 4200);
 
   // Reload: project, takes, choice and words are still there.
-  await page.reload();
-  await page.click('text=Continue Paper boat');
+  await page.reload();                                      // the project opens again by itself
   await page.waitForSelector('#booth', { state: 'visible' });
   assert.match(await page.textContent('#where'), /Block 3/);
   await page.keyboard.press('ArrowLeft');
@@ -113,7 +112,7 @@ test('record, retake, edit, reload, preview, export, import', { timeout: 120000 
   await page.click('#export [data-close]');
   await page.click('#erase'); await page.click('#confirmYes');
   await page.waitForFunction(() => /erased/.test(document.getElementById('message').textContent));
-  await page.reload();
+  await page.click('#leave');
   await page.waitForFunction(() => /0 takes/.test(document.getElementById('recent').textContent));
   assert.deepEqual(errors, []);
   assert.deepEqual(outside, []);
@@ -142,7 +141,10 @@ test('microphone refused, and settings that must be off', { timeout: 40000 }, as
   await page.waitForFunction(() => /disconnected/.test(document.getElementById('message').textContent));
   assert.equal(await page.locator('#takes li').count(), 1);
   // A wrong file says so.
-  await page.reload();
+  assert.match(await page.textContent('#takes'), /Cut off/);
+  assert.equal(await page.locator('#takes .used').count(), 0);
+  await page.click('#leave');
+  await page.waitForSelector('#start', { state: 'visible' });
   await page.setInputFiles('#projectInput', { name: 'x.voicebooth', mimeType: 'application/zip', buffer: Buffer.from('not a project') });
   await page.waitForSelector('#startError:not([hidden])');
 });

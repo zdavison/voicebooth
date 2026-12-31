@@ -1,17 +1,31 @@
 // The microphone: opened once, always listening for the level, cut into takes by time.
 import { resample } from './sound.js';
 
+const UA = navigator.userAgent;
+export const IOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+export const PHONE = IOS || /Android/.test(UA) || matchMedia('(pointer: coarse)').matches;
+const APPLE = IOS || (/AppleWebKit/.test(UA) && !/Chrome|Chromium/.test(UA));
+
+/** iPhone: what the sound is for. 'playback' uses the loudspeaker and ignores the silent switch. */
+export function soundFor(type) { if (navigator.audioSession) try { navigator.audioSession.type = type; } catch {} }
+
 const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
 
 export class Mic {
-  blocks = []; keeping = false; offset = Infinity; peak = 0; onlost = () => {};
+  blocks = []; keeping = false; offset = Infinity; peak = 0; onlost = () => {}; onpause = () => {};
 
   static problem() {
     if (!window.isSecureContext) return 'This address is not secure, so the browser keeps the microphone off. Open the page through https.';
-    if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) return 'This browser cannot record here. Use a current Chrome, Edge, Safari or Firefox.';
+    if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) return PHONE
+      ? `This app cannot use the microphone. Open this page in ${IOS ? 'Safari' : 'Chrome'} itself, not inside a mail or chat app.`
+      : 'This browser cannot record here. Use a current Chrome, Edge, Safari or Firefox.';
     return '';
   }
   static explain(e) {
+    if ((e.name === 'NotAllowedError' || e.name === 'SecurityError') && IOS) return /CriOS|FxiOS|EdgiOS/.test(navigator.userAgent)
+      ? 'The microphone is blocked. Open the Settings app, Apps, then this browser, and turn on Microphone. Come back and try again. Your takes are safe.'
+      : 'The microphone is blocked. Tap the button at the left of the address, then the website settings, and set Microphone to Allow. If it is not there: Settings app, Apps, Safari, Microphone. Then load the page again. Your takes are safe.';
+    if ((e.name === 'NotAllowedError' || e.name === 'SecurityError') && PHONE) return 'The microphone is blocked. Tap the icon at the left of the address, Permissions, Microphone, Allow. If it is not there: Settings app, Apps, Chrome, Permissions, Microphone. Then try again. Your takes are safe.';
     if (e.name === 'NotAllowedError' || e.name === 'SecurityError') return /system/i.test(e.message)
       ? 'The computer blocks the microphone for this browser. On a Mac: System Settings, Privacy & Security, Microphone. Turn the browser on, then try again.'
       : 'The microphone is blocked for this page. Open the site settings next to the address, allow the microphone, then try again.';
@@ -24,7 +38,7 @@ export class Mic {
 
   async open(deviceId) {
     this.close();
-    if (navigator.audioSession) try { navigator.audioSession.type = 'play-and-record'; } catch {}
+    soundFor('play-and-record');
     const want = { ...RAW, channelCount: { ideal: 1 }, sampleRate: { ideal: 48000 } };
     let stream;
     try {
@@ -36,11 +50,13 @@ export class Mic {
     this.stream = stream;
     this.track = stream.getAudioTracks()[0];
     this.track.onended = () => { this.onlost(); };
+    // The phone took the microphone away: a call, Siri, another app.
+    this.track.onmute = () => { this.onpause(); };
     this.lost = 0;
     if (window.MediaStreamTrackProcessor) this.readDirect(); else await this.readThroughContext(stream);
     const late = performance.now() + 3000;
     while (!this.blocks.length && performance.now() < late) await new Promise(r => setTimeout(r, 30));
-    if (!this.blocks.length) throw new Error('it sends no sound. Check it in the system settings, or choose another browser.');
+    if (!this.blocks.length) { this.close(); throw new Error(PHONE ? 'it sends no sound. Try again.' : 'it sends no sound. Check it in the system settings, or choose another browser.'); }
   }
 
   /**
@@ -73,7 +89,8 @@ export class Mic {
 
   async readThroughContext(stream) {
     try {
-      this.ctx = new AudioContext({ sampleRate: 48000 });
+      // Safari: only the rate of the device itself is free of crackle. The take is converted afterwards.
+      this.ctx = APPLE ? new AudioContext() : new AudioContext({ sampleRate: 48000 });
       this.source = this.ctx.createMediaStreamSource(stream);
     } catch {                                              // some browsers refuse another rate than the device's
       this.ctx?.close();
@@ -81,6 +98,7 @@ export class Mic {
       this.source = this.ctx.createMediaStreamSource(stream);
     }
     this.rate = this.ctx.sampleRate;
+    this.ctx.onstatechange = () => { if (this.ctx?.state === 'interrupted') this.onpause(); };
     await this.ctx.audioWorklet.addModule(new URL('capture-worklet.js', import.meta.url));
     this.node = new AudioWorkletNode(this.ctx, 'capture', { channelCount: 1, channelCountMode: 'explicit' });
     this.node.port.onmessage = e => this.take(e.data);
@@ -91,7 +109,7 @@ export class Mic {
   }
 
   close() {
-    this.stream?.getTracks().forEach(t => { t.onended = null; t.stop(); });
+    this.stream?.getTracks().forEach(t => { t.onended = t.onmute = null; t.stop(); });
     this.reader?.cancel().catch(() => {});
     if (this.node) this.node.port.onmessage = null;
     this.ctx?.close();
@@ -101,6 +119,11 @@ export class Mic {
 
   async devices() {
     return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId !== 'communications');
+  }
+  /** true if the browser still changes the sound, null if it does not say */
+  get processed() {
+    const s = this.track?.getSettings() ?? {}, on = [s.echoCancellation, s.noiseSuppression, s.autoGainControl].filter(x => x !== undefined);
+    return on.length ? on.some(x => x && x !== 'none') : null;
   }
   get deviceId() { return this.track?.getSettings().deviceId; }
 

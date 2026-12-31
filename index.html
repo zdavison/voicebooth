@@ -9,6 +9,7 @@
 <meta name="theme-color" content="#10130f">
 <title>voicebooth</title>
 <meta name="description" content="Record a voiceover in time with a film, one block of the script at a time.">
+<meta name="format-detection" content="telephone=no">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app/app.js"></script>
@@ -20,19 +21,21 @@
   <p class="brand">voicebooth</p>
   <div class="open">
     <h1>Record a voiceover in time with your film</h1>
+    <ul id="recent"></ul>
     <button id="openFile" class="primary">Open a project file</button>
     <p class="quiet drop">or drop the .voicebooth file here</p>
+    <p class="quiet save">Save the .voicebooth file on this phone first, then open it here.</p>
     <p id="startError" class="error" role="alert" hidden></p>
-    <ul id="recent"></ul>
     <p class="others"><button id="tryDemo" class="link">Try the demo</button><button id="usePlain" class="link">Start from a video and a script</button></p>
   </div>
   <p class="quiet">Your files and recordings stay on this device.</p>
-  <input id="projectInput" type="file" hidden>
+  <!-- No accept filter: phones grey out endings they do not know. -->
+  <input id="projectInput" type="file" class="away" tabindex="-1" aria-label="Project file">
 </main>
 
 <main id="booth">
   <header>
-    <button id="leave" class="link" title="Open another project">voicebooth</button>
+    <button id="leave" class="link" aria-label="Back to the projects"><span class="wide">voicebooth</span><svg class="small" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     <nav id="blocks" aria-label="Blocks"></nav>
     <div class="ends">
       <button id="previewOpen">Play the film</button>
@@ -40,64 +43,77 @@
     </div>
   </header>
 
-  <section id="top">
-    <p id="where"></p>
-    <p id="live" role="status"><span class="dot"></span><b id="liveText"></b><span id="clock"></span></p>
-    <p id="hint"></p>
-    <p id="say"></p>
-  </section>
+  <div id="sheet">
+    <section id="top">
+      <p id="where"></p>
+      <p id="live" role="status"><span class="dot"></span><b id="liveText"></b><span id="clock"></span></p>
+      <p id="hint"></p>
+      <p id="say"></p>
+    </section>
 
-  <section id="words">
-    <p id="text"></p>
-    <form id="editor" hidden>
-      <label for="editText">Change the words. Record exactly what is written here.</label>
-      <textarea id="editText" rows="5" spellcheck="true"></textarea>
-      <div><button class="primary" id="editSave">Save words</button><button type="button" id="editCancel">Cancel</button><button type="button" id="editReset" class="link">Back to the first version</button></div>
-    </form>
-    <div id="count" aria-live="assertive"></div>
-  </section>
+    <section id="words">
+      <p id="text"></p>
+      <form id="editor" hidden>
+        <label for="editText">Change the words. Record exactly what is written here.</label>
+        <textarea id="editText" rows="5" spellcheck="true"></textarea>
+        <div><button class="primary" id="editSave">Save words</button><button type="button" id="editCancel">Cancel</button><button type="button" id="editReset" class="link">Back to the first version</button></div>
+      </form>
+      <div id="count" aria-live="assertive"></div>
+    </section>
 
-  <section id="timebar" aria-hidden="true"><div class="track"><i id="used"></i><i id="over"></i><i id="mark"></i></div><span id="timeText"></span></section>
+    <section id="timebar" aria-hidden="true"><div class="track"><i id="used"></i><i id="over"></i><i id="mark"></i></div><span id="timeText"></span></section>
 
-  <figure id="picture"><video id="video" playsinline muted preload="auto" disablepictureinpicture></video></figure>
+    <figure id="picture"><video id="video" playsinline muted preload="auto" disablepictureinpicture disableremoteplayback></video></figure>
 
-  <section id="results">
-    <p id="message" role="status"></p>
-    <ul id="takes"></ul>
-  </section>
+    <ul id="takes" aria-label="Takes"></ul>
+  </div>
+
+  <p id="message" role="status"></p>
 
   <footer>
     <div class="go">
       <button id="record" class="primary"></button>
+      <button id="next" class="small"></button>
       <button id="recordAll"></button>
       <button id="discard"></button>
       <button id="guide"></button>
       <button id="edit">Edit words</button>
+      <button id="more" class="small">More</button>
     </div>
     <div class="set">
-      <div class="mic"><label for="micSelect">Microphone</label><select id="micSelect" aria-label="Microphone"></select>
-        <div id="meter" aria-hidden="true"><i></i></div><span id="levelText"></span></div>
-      <div class="speed"><label for="speed">Guide speed <output id="speedText"></output></label><input id="speed" type="range" min="85" max="115" step="5"></div>
-      <label class="check" id="hearBox"><input type="checkbox" id="hear"><span>Guide voice while I record <em>Use headphones</em></span></label>
-      <button id="erase" class="link">Erase all takes</button>
+      <div class="level"><div id="meter" aria-hidden="true"><i></i></div><span id="levelText"></span></div>
+      <div id="settings">
+        <div class="mic"><label for="micSelect">Microphone</label><select id="micSelect"></select></div>
+        <div class="speed"><label for="speed">Guide speed <output id="speedText"></output></label><input id="speed" type="range" min="85" max="115" step="5"></div>
+        <label class="check" id="hearBox"><input type="checkbox" id="hear"><span>Guide voice while I record <em>Use headphones</em></span></label>
+        <button id="erase" class="link">Erase all takes</button>
+      </div>
     </div>
   </footer>
 </main>
+
+<dialog id="moreBox">
+  <h2>More</h2>
+  <div id="moreList"></div>
+  <p id="storage" class="quiet"></p>
+  <div class="row"><button data-close class="primary">Done</button></div>
+</dialog>
 
 <dialog id="preview">
   <video id="film" playsinline muted></video>
   <p id="filmText"></p>
   <p id="filmNote" class="quiet"></p>
   <div id="filmBar"></div>
-  <div class="row"><button id="filmPlay" class="primary"></button><button id="filmClose">Close</button><span id="filmTime"></span></div>
+  <div class="row"><button id="filmPlay" class="primary"></button><button id="filmClose">Close</button><button id="filmExport">Export</button><span id="filmTime"></span></div>
 </dialog>
 
 <dialog id="export">
   <h2>Export</h2>
   <ul id="exportList"></ul>
   <p id="exportNote"></p>
-  <div class="row"><button id="exportSave" class="primary">Save the zip</button><button data-close>Close</button></div>
+  <div class="row"><button id="exportShare" class="primary" hidden>Send the zip</button><button id="exportSave" class="primary">Save the zip</button><button data-close>Close</button></div>
   <p id="exportDone" role="status"></p>
+  <p id="exportStorage" class="quiet"></p>
 </dialog>
 
 <dialog id="plain">

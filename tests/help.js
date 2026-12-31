@@ -17,6 +17,17 @@ export async function site() {
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   return { url: `http://localhost:${s.address().port}/`, close: () => s.close() };
 }
+/** WebKit needs a set of system libraries. WEBKIT names the program to start, 'default' means the one of Playwright. */
+export async function webkitPage(t, options = {}) {
+  const { webkit } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright-core');
+  const b = await webkit.launch(process.env.WEBKIT === 'default' ? {} : { executablePath: process.env.WEBKIT });
+  t.after(() => b.close());
+  const page = await (await b.newContext({ acceptDownloads: true, ...options })).newPage(), errors = [];
+  page.on('pageerror', e => errors.push(e.stack || e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  return { page, errors };
+}
+export const PHONE = { viewport: { width: 390, height: 664 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 export const temp = () => mkdtemp(join(tmpdir(), 'voicebooth-'));
 
 export async function browser(t, args = [], options = {}) {
@@ -98,3 +109,36 @@ export function follow(x, known) {
   }
   return { score, worst, drift: Math.max(...moves) - Math.min(...moves) };
 }
+
+/* ---- A phone ---- */
+export const say = (page, re) => page.waitForFunction(s => new RegExp(s).test(document.getElementById('message').textContent), re.source);
+/** What a finger cannot use: too small, off the screen, or a page that scrolls sideways. */
+export const unfit = page => page.evaluate(() => {
+  const out = [], root = document.querySelector('dialog[open]') || document;
+  if (document.documentElement.scrollWidth > innerWidth) out.push('the page is too wide');
+  for (const e of root.querySelectorAll('button, select, input:not([type=checkbox]):not(.away)')) {
+    if (!e.checkVisibility({ visibilityProperty: true })) continue;
+    const r = e.getBoundingClientRect(), name = e.id || e.textContent;
+    if (r.width < 43.5 || r.height < 43.5) out.push(`${name} is ${Math.round(r.width)} x ${Math.round(r.height)}`);
+    if (!e.closest('#blocks') && (r.left < -1 || r.right > innerWidth + 1)) out.push(name + ' is outside');
+  }
+  const r = document.getElementById('record').getBoundingClientRect();
+  if (r.height && (r.bottom > innerHeight || r.top < innerHeight / 2)) out.push('the record button is not at the thumb');
+  if (/Space|Esc|drop/.test(document.body.innerText)) out.push('speaks of keys or dropping');
+  return out;
+});
+export async function start(t, { args = [], options = {}, init } = {}) {
+  const s = await site(); t.after(() => s.close());
+  const b = await browser(t, args, { ...PHONE, ...options });
+  await b.page.addInitScript(() => {
+    window.hide = on => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => on }); document.dispatchEvent(new Event('visibilitychange')); };
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async c => { if (window.refuse) throw new DOMException('no', 'NotAllowedError'); const m = await real(c); window.track = m.getAudioTracks()[0]; return m; };
+  });
+  if (init) await b.page.addInitScript(init);
+  await b.page.goto(s.url);
+  return b;
+}
+export const demo = async page => { await page.tap('#tryDemo'); await page.waitForSelector('#booth', { state: 'visible' }); };
+export const micOn = async page => { await page.tap('#record'); await page.waitForSelector('body[data-mic=on][data-state=idle]'); };
+export const tapTake = async (page, ms) => { await page.tap('#record'); await recording(page); await page.waitForTimeout(ms); await page.tap('#record'); await idle(page); };

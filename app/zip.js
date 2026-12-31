@@ -9,14 +9,15 @@ const crc32 = bytes => {
   return (c ^ 0xffffffff) >>> 0;
 };
 
-/** entries: [name, string | Uint8Array | ArrayBuffer | Blob][] */
+/** entries: [name, string | Uint8Array | ArrayBuffer | Blob, or a function that gets one][]. One entry is in memory at a time. */
 export async function writeZip(entries) {
   const body = [], central = [];
   let at = 0;
   const d = new Date();
   const time = d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1;
   const date = Math.max(0, d.getFullYear() - 1980) << 9 | d.getMonth() + 1 << 5 | d.getDate();
-  for (const [name, content] of entries) {
+  for (const [name, source] of entries) {
+    const content = typeof source === 'function' ? await source() : source;
     const data = typeof content === 'string' ? new TextEncoder().encode(content)
       : content instanceof Blob ? new Uint8Array(await content.arrayBuffer()) : new Uint8Array(content);
     const path = new TextEncoder().encode(name);
@@ -26,7 +27,7 @@ export async function writeZip(entries) {
     head.setUint32(10, crc32(data), true);
     head.setUint32(14, data.length, true); head.setUint32(18, data.length, true);
     head.setUint16(22, path.length, true);
-    body.push(new Uint8Array([80, 75, 3, 4]), head.buffer, path, data);
+    body.push(new Uint8Array([80, 75, 3, 4]), head.buffer, path, new Blob([data]));
     const tail = new DataView(new ArrayBuffer(14));
     tail.setUint32(10, at, true);
     central.push(new Uint8Array([80, 75, 1, 2, 20, 0]), head.buffer, tail.buffer, path);

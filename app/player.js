@@ -1,19 +1,23 @@
 // Plays samples together with a silent video. The sound is the clock, the video follows it.
 import { RATE } from './sound.js';
+import { soundFor } from './mic.js';
 
 export class Player {
   constructor(video) { this.video = video; }
 
   /** Call inside a click or key press, so that the browser allows sound. */
   unlock() {
-    this.ctx ??= new AudioContext({ sampleRate: RATE });
+    soundFor('playback');
+    // After a call or a change of headphones an old context can stay silent, so a stopped one is replaced.
+    if (this.ctx && this.ctx.state !== 'running' && !this.run) { this.ctx.close(); this.ctx = null; }
+    this.ctx ??= new AudioContext();
     if (this.ctx.state !== 'running') this.ctx.resume();
   }
 
   /** map(t) returns {at, rate}: the video time and speed for a moment of the sound. rate 0 holds the picture. */
   async play(samples, map, ontime, onend) {
     this.stop();
-    this.unlock();
+    if (!this.ctx || this.ctx.state === 'closed') this.unlock();
     const run = this.run = {}, v = this.video;
     v.muted = true;
     v.pause();
@@ -47,7 +51,7 @@ export class Player {
     step();
   }
   get playing() { return !!this.run; }
-  get paused() { return this.ctx?.state === 'suspended'; }
+  get paused() { return !!this.ctx && this.ctx.state !== 'running'; }
   async pause() { this.video.pause(); await this.ctx.suspend(); }
   async resume() { await this.ctx.resume(); }
   stop() {
@@ -55,13 +59,13 @@ export class Player {
     try { this.run.src?.stop(); } catch {}
     this.run = null;
     this.video.pause();
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
   }
 }
 
 export function seek(v, to) {
   return new Promise(ok => {
-    if (Math.abs(v.currentTime - to) < 0.001 && !v.seeking && v.readyState >= 2) return ok();
+    if (Math.abs(v.currentTime - to) < 0.001 && !v.seeking) return ok();
     const done = () => { clearTimeout(late); v.removeEventListener('seeked', done); ok(); };
     const late = setTimeout(done, 1500);
     v.addEventListener('seeked', done);

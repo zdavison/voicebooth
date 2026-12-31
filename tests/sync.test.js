@@ -6,14 +6,18 @@ import { readFile } from 'node:fs/promises';
 import { site, browser, idle, recording, readWav } from './help.js';
 import { readZip } from '../app/zip.js';
 
-const cases = [[100, 1, 0], [85, 1, 1], [100, 4, 2], [100, 1, 1, 'context']];      // 'context': the way for browsers without MediaStreamTrackProcessor
+const cases = [[100, 1, 0], [85, 1, 1], [100, 4, 2], [100, 1, 1, 'context'], [100, 1, 1, 'context 44100']];      // 'context': the way for browsers without MediaStreamTrackProcessor
 for (const [pace, slow, block, way = 'direct'] of cases) test(`picture and sound at ${pace} percent, block ${block + 1}, processor ${slow} times slower, ${way}`, { timeout: 60000 }, async t => {
   const s = await site(); t.after(() => s.close());
   const { page, ctx } = await browser(t);
-  if (way === 'context') await page.addInitScript(() => { delete window.MediaStreamTrackProcessor; });
+  if (way !== 'direct') await page.addInitScript(rate => {
+    delete window.MediaStreamTrackProcessor;
+    const Real = AudioContext;                             // a device with another rate, as Safari would give it
+    if (rate) window.AudioContext = class extends Real { constructor(o) { super(o?.keep ? o : { sampleRate: rate }); } };
+  }, way.endsWith('44100') ? 44100 : 0);
   await page.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => {
-      const c = new AudioContext({ sampleRate: 48000 }), o = c.createOscillator(), g = c.createGain(), d = c.createMediaStreamDestination(), v = document.getElementById('video');
+      const c = new AudioContext({ sampleRate: 48000, keep: true }), o = c.createOscillator(), g = c.createGain(), d = c.createMediaStreamDestination(), v = document.getElementById('video');
       await c.resume();
       o.frequency.value = 3000; g.gain.value = 0; o.connect(g).connect(d); o.start();
       window.marks = [];
