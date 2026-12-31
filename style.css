@@ -76,7 +76,7 @@ textarea { width: 100%; background: var(--raised); border: 1px solid var(--soft)
 .track { position: relative; flex: 1; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
 .track i { position: absolute; top: 0; bottom: 0; left: 0; width: 0; }
 #used { background: var(--text); } #over { background: var(--red); } #mark { width: 4px !important; background: var(--lamp); }
-#timeText { min-width: 13em; text-align: right; font-variant-numeric: tabular-nums; color: var(--soft); }
+#timeText { min-width: 13em; text-align: right; font-variant-numeric: tabular-nums; color: var(--lamp); }
 #picture { grid-area: picture; align-self: center; margin-top: 8px; }
 #picture video { display: block; height: min(60vh, calc(34vw / var(--ratio, .5625))); aspect-ratio: var(--ratio, .5625); background: #000; border-radius: 10px; object-fit: contain; }
 
@@ -95,15 +95,17 @@ textarea { width: 100%; background: var(--raised); border: 1px solid var(--soft)
 
 footer { grid-area: foot; border-top: 1px solid var(--line); padding-top: 14px; display: grid; gap: 12px; }
 .go, .set { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
-#record { font-size: 24px; min-height: 64px; padding: 10px 28px; background: var(--red); border-color: var(--red); color: #1a0402; }
+#record { font-size: 24px; min-height: 64px; padding: 10px 28px; }
+body[data-mic=on] #record { background: var(--red); border-color: var(--red); color: #1a0402; }
+body #levelText.warn { color: var(--lamp); font-weight: 700; }
 #guide { margin-left: auto; }
 .set { gap: 8px clamp(14px, 2vw, 30px); color: var(--soft); font-size: 16px; }
 .set label { white-space: nowrap; }
 .mic { display: flex; align-items: center; gap: 10px; }
-.mic select { max-width: 230px; color: var(--text); }
+.mic select { max-width: 190px; color: var(--text); }
 #meter { width: 150px; height: 12px; border-radius: 6px; background: linear-gradient(90deg, #56604f 0 40%, var(--good) 40% 92%, var(--red) 92%); position: relative; overflow: hidden; }
 #meter i { position: absolute; inset: 0; background: var(--line); transform-origin: right; }
-#levelText { min-width: 9.5em; color: var(--text); }
+#levelText { min-width: 9.6em; color: var(--text); font-size: 18px; }
 .speed { display: flex; align-items: center; gap: 10px; }
 .speed input { width: 120px; accent-color: var(--lamp); }
 .speed output { color: var(--text); font-variant-numeric: tabular-nums; display: inline-block; min-width: 2.9em; }
@@ -131,7 +133,7 @@ body[data-state=rec] #text { color: #a0695f; }
 body[data-state=rec] #text .next { color: #dcaea4; }
 body[data-state=rec] .track, body[data-state=rec] #meter i { background: #6b2a21; }
 body[data-state=rec] #timeText { color: #fff; }
-body[data-state=rec] #record { background: #fff; border-color: #fff; }
+body[data-state=rec][data-mic] #record { background: #fff; border-color: #fff; }
 body[data-state=rec] .dot { animation: pulse 1.2s infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .dot { animation: none !important; } }
@@ -166,6 +168,7 @@ dialog .primary { background: var(--text); } dialog .danger { background: var(--
   #top { min-height: 76px; padding-top: 2px; } #results { min-height: 92px; } #takes { max-height: 56px; }
   header { padding: 6px 0; } #record { min-height: 54px; } footer { padding-top: 10px; gap: 6px; }
 }
+@media (min-width: 801px) and (max-width: 1420px) { .mic label { display: none; } .mic select { max-width: 160px; } #meter { width: 100px; } .speed input { width: 90px; } .set { gap: 8px 14px; } }
 /* Phone */
 @media (max-width: 800px) {
   #booth { gap: 0 14px; min-height: 0; height: auto; min-height: 100dvh;

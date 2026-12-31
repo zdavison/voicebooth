@@ -65,8 +65,6 @@ async function loadProject(file, demo = false) {
       b.byHand = !!s?.byHand;
     }
     speed = saved?.speed || 1;
-    await store.put('projects', { id: p.id, title: p.title, file, opened: Date.now() });
-    navigator.storage?.persist?.().catch(() => {});
   } catch { saving = false; }
   // The video must play here before anything else is shown.
   const link = URL.createObjectURL(clipBlob);
@@ -78,6 +76,10 @@ async function loadProject(file, demo = false) {
     video.load();
   }).catch(e => { URL.revokeObjectURL(link); throw e; });
   video.onloadedmetadata = video.onerror = null;
+  if (saving) try {
+    await store.put('projects', { id: p.id, title: p.title, file, opened: Date.now() });
+    navigator.storage?.persist?.().catch(() => {});
+  } catch { saving = false; }
   if (url) URL.revokeObjectURL(url);
   url = link;
   film.src = link;
@@ -91,7 +93,7 @@ async function loadProject(file, demo = false) {
   document.title = p.title + ' | voicebooth';
   current = Math.max(0, blocks.findIndex(b => !b.takes.length));
   if (blocks.every(b => b.takes.length)) current = 0;
-  say(saving ? '' : 'This browser window cannot store takes. Export before you close it.', !saving);
+  say(saving ? intro() : 'This browser window cannot store takes. Export before you close it.', !saving);
   show();
 }
 
@@ -123,6 +125,13 @@ function storageFailed() { saving = false; say('The browser could not store this
 
 /* ---------- The screen ---------- */
 
+function intro() {
+  const left = project.blocks.filter(b => !b.takes.length).length, n = project.blocks.length;
+  return !left ? 'Every block has a take. Play the film, then export.'
+    : left < n ? `${left} of ${n} blocks still ${left === 1 ? 'needs' : 'need'} a take.`
+    : `Record ${n === 1 ? 'this block' : `these ${n} blocks`}, then export one zip and send it back. Lean on the underlined words.`;
+}
+
 function setState(s) {
   state = body.dataset.state = s;
   const run = s === 'rec' || s === 'guide' || s === 'take';
@@ -145,7 +154,7 @@ function buttons() {
   $('record').disabled = state === 'busy' || state === 'count';
   $('recordAll').textContent = `Record all ${project?.blocks.length} in one go`;
   $('recordAll').hidden = project?.blocks.length < 2;
-  $('guide').textContent = state === 'guide' ? 'Stop' : project?.guide ? 'Hear the guide' : 'Run through it';
+  $('guide').textContent = state === 'guide' ? 'Stop' : project?.guide ? 'Hear the guide voice' : 'Run through it';
   for (const id of ['recordAll', 'edit', 'previewOpen', 'exportOpen', 'erase', 'micSelect', 'speed']) $(id).disabled = !idle;
   $('guide').disabled = !idle && state !== 'guide';
   $('hearBox').hidden = !project?.guide;
@@ -192,11 +201,11 @@ function highlight(b, t) {
 function clearMarks() { spans.mark = ''; spans.forEach(s => s.classList.remove('now', 'next', 'word')); }
 
 function bar(used, target) {
-  const full = Math.max(target * 1.25, used * 1.02), pc = x => 100 * x / full + '%';
+  const full = Math.max(target * 1.5, used), pc = x => 100 * x / full + '%';
   $('used').style.width = pc(Math.min(used, target));
   $('over').style.left = $('mark').style.left = pc(target);
   $('over').style.width = pc(Math.max(0, used - target));
-  $('timeText').textContent = used > target + 0.05 ? `${secs(used - target)} over` : used ? `${secs(used)} of ${secs(target)}` : `${secs(target)} planned`;
+  $('timeText').textContent = used > target + 0.05 ? `${secs(used - target)} over the plan` : used ? `${secs(used)} of ${secs(target)}` : `${secs(target)} planned`;
 }
 
 function show() {
@@ -258,7 +267,7 @@ async function startMic(id) {
     $('micSelect').replaceChildren(...list.map((d, i) => node('option', { value: d.deviceId, textContent: d.label || 'Microphone ' + (i + 1) })));
     $('micSelect').value = active;
     const label = mic.track.label;
-    say(/airpods|bluetooth|hands-?free/i.test(label) ? 'This headset may sound like a phone call. The microphone of the computer is often better.' : 'Say something and watch the level. Then record.');
+    say(/airpods|bluetooth|hands-?free/i.test(label) ? 'This headset may sound like a phone call. The microphone of the computer is often better.' : 'Say something until the level is good. Then record.');
     try { localStorage.voiceboothMic = active; } catch {}
     if (!lock && navigator.wakeLock) lock = await navigator.wakeLock.request('screen').catch(() => null);
     lock?.addEventListener('release', () => { lock = null; });
@@ -289,8 +298,8 @@ function meter() {
     const quick = Math.max(...peaks.filter(x => now - x[0] < 120).map(x => x[1])), slow = Math.max(...peaks.map(x => x[1]));
     const db = x => 20 * Math.log10(Math.max(x, 1e-5));
     $('meter').firstElementChild.style.transform = `scaleX(${1 - Math.max(0, Math.min(1, (db(quick) + 60) / 60))})`;
-    const text = slow > 0.97 ? 'Too loud. Move back.' : db(slow) > -34 ? 'Good level' : db(slow) > -56 ? 'Quiet. Move closer.' : 'No voice yet';
-    if ($('levelText').textContent !== text) $('levelText').textContent = text;
+    const text = slow > 0.96 ? 'Too loud. Move back.' : db(slow) > -34 ? 'Good level' : db(slow) > -56 ? 'Quiet. Move closer.' : 'No voice yet';
+    if ($('levelText').textContent !== text) { $('levelText').textContent = text; $('levelText').className = /Move/.test(text) ? 'warn' : ''; }
   }
   requestAnimationFrame(meter);
 }
@@ -354,7 +363,7 @@ async function record(all = false, follow = false) {
     if (video.currentTime >= to - 0.03) video.pause();
     highlight(b.now, from + t * speed);
     bar(Math.max(0, t - lead), target);
-    $('clock').textContent = secs(Math.max(0, t));
+    $('clock').textContent = secs(Math.max(0, t - lead));
     if (mic.heardAt && performance.now() - mic.heardAt > 1500) return finish(false, 'The microphone stopped sending sound. The take up to then is saved.');
     requestAnimationFrame(step);
   };
@@ -394,10 +403,10 @@ async function finish(next, note = '') {
   const left = project.blocks.filter(x => !x.takes.length).length;
   const more = [];
   if (b.chosen !== take.id) more.push(node('button', { textContent: 'Use take ' + take.number, onclick: () => { b.chosen = take.id; saveState(); show(); say(''); } }));
-  else if (!left) more.push(node('button', { textContent: 'Play the film', onclick: openPreview }));
-  else if (i + 1 < project.blocks.length && !problem) more.push(node('button', { textContent: 'Next block', onclick: () => go(i + 1) }));
+  else if (!left) more.push(node('button', { className: 'primary', textContent: 'Play the film', onclick: openPreview }));
+  else if (i + 1 < project.blocks.length && !problem) more.push(node('button', { className: 'primary', textContent: 'Next block', onclick: () => go(i + 1) }));
   const result = `Take ${take.number}: ${against(take.spoken - planned(b)).replace(/r$/, 'r than planned')}.`;
-  say([note || result, take.problem, !left && !take.problem ? 'Every block has a take.' : '', b.chosen !== take.id ? 'Your earlier choice stays in the film.' : ''].filter(Boolean).join(' '), !!(note || take.problem), ...more);
+  say([note || result, take.problem, !note && !take.problem && take.spoken > planned(b) * 1.08 ? 'The plan is only a guide.' : '', !left && !take.problem ? 'Every block has a take.' : '', b.chosen !== take.id ? 'Your earlier choice stays in the film.' : ''].filter(Boolean).join(' '), !!(note || take.problem), ...more);
   await stored;
 }
 
@@ -571,6 +580,8 @@ function openExport() {
     !missing.length && !odd.length ? 'The zip has these takes, all other takes, and the final text with its times.' : ''].filter(Boolean).join(' ');
   $('exportSave').disabled = !project.blocks.some(b => b.takes.length);
   $('exportDone').textContent = '';
+  $('exportSave').className = missing.length ? '' : 'primary';
+  $('exportSave').textContent = missing.length ? 'Save an unfinished zip' : 'Save the zip';
   $('export').showModal();
 }
 
@@ -607,7 +618,7 @@ async function saveZip() {
     const a = node('a', { href: link, download: name });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(link), 60000);
-    $('exportDone').textContent = `${name} is in your downloads. Send that file.`;
+    $('exportDone').textContent = `${name} is in your downloads. Send that file back.`;
   } catch (e) { $('exportDone').textContent = 'The zip could not be made: ' + e.message; }
   $('exportSave').disabled = false;
 }

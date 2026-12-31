@@ -43,7 +43,7 @@ export function analyse(x) {
       const a = Math.abs(x[k]);
       sum += a * a;
       if (a > peak) peak = a;
-      if (a > 0.985) clipped++;
+      if (a > 0.96) clipped++;
     }
     rms.push(Math.sqrt(sum / hop));
   }
@@ -62,7 +62,7 @@ export function analyse(x) {
   const length = x.length / RATE;
   const speech = runs.length ? [Math.max(0, runs[0][0] / 100 - 0.02), Math.min(length, runs.at(-1)[1] / 100 + 0.04)] : [0, length];
   const problem = peak < 0.004 || !runs.length ? 'No voice heard. Check the microphone.'
-    : clipped > 3 ? 'Too loud, it distorts. Move back a little.'
+    : clipped > 3 ? 'Too loud, it may distort. Move back a little.'
     : dB(loud) < -42 ? 'Very quiet. Move closer.' : '';
   return { speech, peak: dB(peak), level: dB(loud), problem };
 }

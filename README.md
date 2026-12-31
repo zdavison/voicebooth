@@ -9,7 +9,7 @@ Open a project file, press Space, read. The words light up in time with the pict
 1. **Open a project file** (`.voicebooth`), or try the demo, or start from a plain video and a script (the timing is then only a guess from the length of the text).
 2. **Turn on the microphone**, say something, watch the level.
 3. **Space** starts: 3, 2, 1, then the film runs without sound. **Space** stops. **Esc** throws the take away. The arrow keys change the block. "Record all in one go" uses Space to step to the next block, with one beat between.
-4. The yellow mark on the bar is the planned length. You may run over it; recording goes on until you stop.
+4. The yellow mark on the bar is the planned length. It is a guide, not a limit. You may run over it; recording goes on until you stop.
 5. If a line feels wrong, **Edit words**. Say exactly what is written: the text is exported and becomes the captions.
 6. **Play the film**, then **Export**, then send the zip.
 
@@ -107,7 +107,7 @@ The WAV files are raw: 48 kHz, mono, 24-bit, with echo cancellation, noise suppr
 | Chrome, Edge on a computer | Tested in Chromium on Linux with a fake microphone. |
 | A real microphone, a real Mac | Not tested yet. |
 | Safari on a Mac, iPhone, iPad | Written for, not tested. Safari may erase stored takes after seven days without a visit, so export soon. |
-| Firefox | Written for, not tested. |
+| Firefox | The page, a WebM project and the storage were tried in Firefox on Linux. Recording was not: the test computer has no sound device. |
 | Chrome on Android | The layout is tested at phone size. The microphone is not tested on a real phone. |
 
 If the phone locks or you change to another app, recording stops and the take is kept.

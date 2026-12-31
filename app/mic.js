@@ -38,6 +38,9 @@ export class Mic {
     this.track.onended = () => { this.onlost(); };
     this.lost = 0;
     if (window.MediaStreamTrackProcessor) this.readDirect(); else await this.readThroughContext(stream);
+    const late = performance.now() + 3000;
+    while (!this.blocks.length && performance.now() < late) await new Promise(r => setTimeout(r, 30));
+    if (!this.blocks.length) throw new Error('it sends no sound. Check it in the system settings, or choose another browser.');
   }
 
   /**
