@@ -18,7 +18,6 @@ test('WebKit: open, record, reload, listen, film, export', { timeout: 100000, sk
   });
   await page.goto(s.url);
   await page.tap('#tryDemo'); await page.waitForSelector('#booth', { state: 'visible' });
-  await page.tap('#record'); await page.waitForSelector('body[data-mic=on][data-state=idle]');
   for (let i = 0; i < 3; i++) {
     await page.tap('#record'); await recording(page); await page.waitForTimeout(2500);
     assert.ok(await page.evaluate(() => document.getElementById('video').currentTime) > 1, 'the film runs');
@@ -26,11 +25,11 @@ test('WebKit: open, record, reload, listen, film, export', { timeout: 100000, sk
     if (i < 2) await page.tap('#next');
   }
   await page.reload(); await page.waitForSelector('#booth', { state: 'visible' });
-  assert.equal(await page.locator('#blocks .has').count(), 3);
-  await page.tap('#takes button'); await page.waitForSelector('body[data-state=take]'); await page.waitForTimeout(900); await page.tap('#record'); await idle(page);
+  assert.equal(await page.locator('#strip .has').count(), 3);
+  await page.tap('#listen'); await page.waitForSelector('body[data-state=take]'); await page.waitForTimeout(900); await page.tap('#record'); await idle(page);
   await page.tap('#next'); await page.waitForTimeout(2500);
-  { const v = await page.evaluate(() => { const f = document.getElementById('film'); return [f.currentTime, f.readyState, f.paused, f.playbackRate, f.seeking, document.getElementById('filmTime').textContent].join(); }); t.diagnostic('film ' + v); assert.ok(parseFloat(v) > 0.8, 'the film follows the takes: ' + v); }
-  await page.tap('#filmExport'); await page.waitForSelector('#exportSave:enabled');
+  { const v = await page.evaluate(() => { const f = document.getElementById('video'); return [f.currentTime, f.readyState, f.paused, f.playbackRate, f.seeking, document.getElementById('clock').textContent].join(); }); t.diagnostic('film ' + v); assert.ok(parseFloat(v) > 0.8, 'the film follows the takes: ' + v); }
+  await page.tap('#next'); await page.waitForSelector('#exportSave:enabled');
   const [d] = await Promise.all([page.waitForEvent('download'), page.tap('#exportSave')]);
   const zip = await readZip(new Blob([await readFile(await d.path())])), x = readWav(Buffer.from(await (await zip.get('chosen/block-01.wav')()).arrayBuffer()));
   assert.equal(x.rate, 48000);

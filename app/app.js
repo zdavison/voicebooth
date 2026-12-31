@@ -1,25 +1,26 @@
-import { readZip, writeZip } from './zip.js';
-import { RATE, encodeWav, decodeWav, analyse, join } from './sound.js';
-import { tidy, roughBlocks, reword, phraseList, keyOf } from './text.js';
-import * as store from './store.js';
-import { Mic, IOS, PHONE, soundFor } from './mic.js';
-import { Player, seek } from './player.js';
+import { readZip, writeZip } from './zip.js?v=3';
+import { RATE, encodeWav, decodeWav, analyse, join } from './sound.js?v=3';
+import { tidy, roughBlocks, reword, phraseList, keyOf } from './text.js?v=3';
+import * as store from './store.js?v=3';
+import { Mic, IOS, PHONE, APPLE, soundFor } from './mic.js?v=3';
+import { Player, seek } from './player.js?v=3';
 
 const $ = id => document.getElementById(id);
 const LEAD = 0.5;          // seconds of film before the first word of a block
 const PRE = 0.5;           // seconds of sound kept from before the picture starts, for early voices
-const body = document.body, video = $('video'), film = $('film');
-const mic = new Mic(), player = new Player(video), filmPlayer = new Player(film);
+const body = document.body, booth = $('booth'), video = $('video');
+const mic = new Mic(), player = new Player(video);
 
 let project = null;        // {id, title, guide, length, blocks: [{key, first, now, takes, chosen}]}
 let current = 0;           // block on screen
-let state = 'idle';        // idle | count | rec | guide | take | busy
+let state = 'idle';        // idle | count | rec | guide | take | film | busy
 let speed = 1, hear = false, url = '', guideTrack = null, saving = true, lock = null;
 let session = null;        // what is being recorded or shown now
 let warning = '';          // what the browser says about keeping takes, shown once after a take
+let tip = '';              // about the microphone, shown after a take
 let armed = false;         // the user has turned the microphone on; it may sleep between takes
 const LONGEST = 300;       // seconds; a forgotten recording stops here
-const small = matchMedia('(max-width: 800px), (pointer: coarse) and (max-height: 500px)');   // the same query as in style.css
+const TIP = 'Your takes are only on this device. Send them when you finish.';
 
 const node = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const secs = s => s.toFixed(1) + ' s';
@@ -28,9 +29,6 @@ const done = b => !!chosen(b);
 const soundOf = async t => t.wav ?? await store.get('sounds', t.id);
 const chosen = b => b.takes.find(t => t.id === b.chosen) || null;
 const wait = ms => new Promise(r => setTimeout(r, ms));
-function against(d) {
-  return Math.abs(d) < 0.15 ? 'on time' : `${secs(Math.abs(d))} ${d > 0 ? 'longer' : 'shorter'}`;
-}
 /** The words and times that belong to a take. */
 const wordsOf = (b, take) => take ? reword(b.first, take.text) : b.now;
 const planned = b => b.first.words.at(-1)[1] - b.first.words[0][0];
@@ -83,7 +81,7 @@ async function loadProject(file, demo = false) {
     video.load();
   }).catch(e => { URL.revokeObjectURL(link); throw e; });
   video.onerror = null;
-  video.onloadedmetadata = shape;
+  video.onloadedmetadata = place;
   if (saving) try {
     await store.putProject({ id: p.id, title: p.title, file, opened: Date.now() });
     navigator.storage?.persist?.().catch(() => {});
@@ -93,21 +91,46 @@ async function loadProject(file, demo = false) {
   guideTrack = null;
   project = next;
   project.videoBlob = clipBlob;
-  shape();
   body.dataset.view = 'booth';
   document.title = p.title + ' | voicebooth';
   current = Math.max(0, blocks.findIndex(b => !done(b)));
   if (!history.state?.booth) history.pushState({ booth: true }, '');
   try { if (saving) sessionStorage.voicebooth = p.id; } catch {}
-  store.safety().then(t => { $('storage').textContent = $('exportStorage').textContent = warning = t; });
-  say(saving ? intro() : 'This browser window cannot store takes. Export before you close it.', !saving);
+  store.safety().then(t => { warning = t; });
+  say(saving ? '' : 'Takes cannot be stored here. Send them before you close the page.');
+  await tryFilm();
   show();
 }
 
-function shape() {
-  const ratio = video.videoWidth / video.videoHeight || 0.5625;
-  document.documentElement.style.setProperty('--ratio', ratio);
-  $('picture').classList.toggle('wide', ratio > 1);
+/**
+ * Some WebKit builds stop a film of more than about 1 MB after a second when it comes from a blob address.
+ * The same bytes in a data address play. The change costs memory, so it is made only when the film breaks.
+ */
+async function rescue(at) {
+  const p = project;
+  if (!p || p.rescued) return;
+  p.rescued = true;
+  const data = await new Promise(ok => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = () => ok(''); f.readAsDataURL(p.videoBlob); });
+  if (project !== p || !data) return;
+  const back = video.currentTime, pace = video.playbackRate;
+  await new Promise(ok => { video.addEventListener('loadedmetadata', ok, { once: true }); setTimeout(ok, 4000); video.src = data; video.load(); });
+  if (project !== p) return;
+  video.playbackRate = pace;
+  await seek(video, at ? at() : back);
+  if (state === 'rec' || state === 'guide') video.play().catch(() => {});
+}
+video.addEventListener('error', () => { if (project) rescue(session?.now); });
+/** True when the film should run but has not moved for a second. */
+function stuck(me) {
+  const now = performance.now(), t = video.currentTime;
+  if (t !== me.last || !me.moved) { me.last = t; me.moved = now; }
+  return !video.paused && now - me.moved > 1000;
+}
+/** Safari: look at a late picture once, so that a film that breaks does so now and not during a take. */
+async function tryFilm() {
+  if (!APPLE) return;
+  await seek(video, project.length * 0.7);
+  if (video.error) await rescue();
 }
 
 /** A phone may drop the page while you use another app. It then opens again where you were. */
@@ -130,10 +153,9 @@ function startError(text) { $('startError').hidden = !text; $('startError').text
 async function showRecent() {
   try {
     const [projects, takes] = [await store.all('projects'), await store.all('takes')];
-    $('openFile').classList.toggle('primary', !projects.length);
-    $('recent').replaceChildren(...projects.sort((a, b) => b.opened - a.opened).slice(0, 4).map((p, i) => {
+    $('recent').replaceChildren(...projects.sort((a, b) => b.opened - a.opened).slice(0, 4).map(p => {
       const n = takes.filter(t => t.project === p.id).length;
-      return node('li', {}, node('button', { className: i ? '' : 'primary', onclick: () => open(store.fileOf(p)) }, 'Continue ' + p.title, node('small', { textContent: n === 1 ? '1 take' : n + ' takes' })));
+      return node('li', {}, node('button', { onclick: () => open(store.fileOf(p)) }, node('span', { className: 'name', textContent: p.title }), node('small', { textContent: n === 1 ? '1 take' : n + ' takes' })));
     }));
   } catch { $('recent').replaceChildren(); }
 }
@@ -145,81 +167,128 @@ async function saveState() {
       [b.key, { text: b.now === b.first ? null : b.now.text, chosen: b.chosen, byHand: b.byHand }])) });
   } catch { storageFailed(); }
 }
-function storageFailed() { saving = false; say('The browser could not store this. Export before you close the page.', true); }
+function storageFailed() { saving = false; say('The browser could not store this. Send your takes before you close the page.'); }
 
 /* ---------- The screen ---------- */
 
-function intro() {
-  const left = project.blocks.filter(b => !done(b)).length, n = project.blocks.length;
-  return !left ? 'Every block has a take. Play the film, then export.'
-    : left < n ? `${left} of ${n} blocks still ${left === 1 ? 'needs' : 'need'} a take.`
-    : `Record ${n === 1 ? 'this block' : `these ${n} blocks`}, then send the zip back.${small.matches ? '' : ' Lean on the underlined words.'}`;
-}
-
 function setState(s) {
   state = body.dataset.state = s;
-  const run = s === 'rec' || s === 'guide' || s === 'take', stage = run || s === 'count', was = 'stage' in body.dataset;
-  if (stage) body.dataset.stage = ''; else delete body.dataset.stage;
-  if (project && stage !== was && small.matches) { $('sheet').scrollTop = 0; fit(); }
-  if (run) body.dataset.run = ''; else delete body.dataset.run;
+  if (s === 'idle' || s === 'busy') delete body.dataset.stage; else body.dataset.stage = '';
+  $('level').textContent = s === 'count' && project.blocks.every(b => !b.takes.length) ? 'Follow the marked word' : '';
   buttons();
 }
-function say(text, warn = false, ...extra) {
-  $('message').className = warn ? 'warn' : '';
+function say(text, ...extra) {
   $('message').replaceChildren(text, ...extra);
-  $('message').hidden = !text && small.matches;
+  $('message').hidden = !text;
+  place();
 }
+const icon = name => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', '#i-' + name); s.append(u); s.setAttribute('aria-hidden', 'true'); return s; };
+/** The take that Play plays: the one in the film, else the newest. */
+const best = b => chosen(b) || b.takes.at(-1);
+/** The next part without a take, or -1. */
+const open_ = () => { const after = project.blocks.findIndex((b, i) => i > current && !done(b)); return after < 0 ? project.blocks.findIndex(b => !done(b)) : after; };
 
 function buttons() {
-  const on = mic.on || armed, idle = state === 'idle', all = session?.all, listening = state === 'guide' || state === 'take';
-  body.dataset.mic = on ? 'on' : 'off';
-  body.dataset.asleep = String(on && !mic.on);
-  const label = (b, text, key) => b.replaceChildren(text, ...(key ? [node('kbd', { textContent: key })] : []));
-  if (state === 'rec') label($('record'), all && current + 1 < project.blocks.length ? 'Next block' : 'Stop', 'Space');
-  else if (state === 'count') label($('record'), 'Get ready');
-  else if (listening && small.matches) label($('record'), 'Stop');
-  else label($('record'), !on ? 'Turn on the microphone' : block()?.takes.length ? 'Record again' : 'Record', 'Space');
-  label($('discard'), state === 'count' ? 'Cancel' : all ? 'Stop here' : 'Throw away', 'Esc');
-  $('record').disabled = state === 'busy' || state === 'count';
-  $('recordAll').textContent = `Record all ${project?.blocks.length} in one go`;
-  $('recordAll').hidden = project?.blocks.length < 2;
-  $('guide').textContent = state === 'guide' ? 'Stop' : project?.guide ? (small.matches ? 'Hear the guide' : 'Hear the guide voice') : 'Run through it';
-  const last = project && project.blocks.every(done), after = project?.blocks.findIndex((b, i) => i > current && !done(b));
-  $('next').textContent = last ? 'Play the film' : 'Next block';
-  $('next').hidden = !idle || !block() || (!done(block()) && !last);
-  $('next').classList.toggle('primary', !!block() && done(block()));
-  $('next').onclick = () => last ? openPreview() : go(after > 0 ? after : project.blocks.findIndex(b => !done(b)));
-  for (const id of ['recordAll', 'edit', 'more', 'previewOpen', 'exportOpen', 'erase', 'micSelect', 'speed']) $(id).disabled = !idle;
-  $('guide').disabled = !idle && state !== 'guide';
-  $('hearBox').hidden = !project?.guide;
-  $('exportOpen').textContent = small.matches ? 'Send the zip' : 'Export';
-  body.dataset.checking = String(!project?.blocks.some(b => b.takes.length));
+  body.dataset.mic = mic.on || armed ? 'on' : 'off';
+  body.dataset.asleep = String(armed && !mic.on);
+  if (!project) return;
+  const idle = state === 'idle', b = block(), more = session?.all && current + 1 < project.blocks.length;
+  const [does, name] = state === 'rec' ? ['stop', 'Stop'] : state === 'count' ? ['halt', 'Cancel'] : state === 'take' || state === 'guide' ? ['halt', 'Stop']
+    : state === 'film' ? (player.playing && !player.paused || session?.starting ? ['pause', 'Pause'] : ['play', 'Play']) : ['record', b.takes.length ? 'Record again' : 'Record'];
+  const main = $('record');
+  main.dataset.does = does;
+  main.setAttribute('aria-label', name);
+  main.lastElementChild.firstElementChild.setAttribute('href', '#i-' + does);
+  main.disabled = state === 'busy';
+  const put = (e, text) => { e.hidden = !text; e.textContent = text; };
+  put($('listen'), state === 'film' ? 'Close' : !idle ? '' : b.takes.length ? 'Play' : project.guide ? 'Example' : '');
+  put($('next'), state === 'film' ? 'Send' : state === 'rec' && more ? 'Next' : !idle || !done(b) ? '' : project.blocks.every(done) ? 'Finish' : 'Next');
+  for (const e of ['leave', 'parts', 'more', 'notes', 'takesOpen']) $(e).disabled = !(idle || (e === 'parts' && state === 'film'));
+  $('takesOpen').hidden = !b.takes.length;
 }
+
+/* ---------- The three views ---------- */
+
+const LOOKS = { film: ['video', 'Video'], both: ['both', 'Video and text'], text: ['text', 'Text'] }, ORDER = ['text', 'both', 'film'];
+const remember = (key, value) => { try { if (value === undefined) return localStorage[key]; localStorage[key] = value; } catch {} };
+let look = LOOKS[remember('voiceboothLook')] ? remember('voiceboothLook') : 'text';
+let named;
+function setLook(next) {
+  look = next;
+  remember('voiceboothLook', next);
+  $('lookName').textContent = LOOKS[next][1];
+  $('lookName').classList.add('on');
+  clearTimeout(named);
+  named = setTimeout(() => $('lookName').classList.remove('on'), 1500);
+  place();
+}
+/** Puts the film and the text on the screen. Only sizes change, so this is safe while recording. */
+function place() {
+  if (!project || body.dataset.view !== 'booth') return;
+  booth.dataset.look = look;
+  $('look').setAttribute('aria-label', `View: ${LOOKS[look][1]}`);
+  $('look').title = LOOKS[look][1];
+  $('look').querySelector('use').setAttribute('href', '#i-' + LOOKS[look][0]);
+  const all = booth.getBoundingClientRect(), safe = $('safe').getBoundingClientRect(), foot = $('foot').getBoundingClientRect(), text = $('text');
+  const ratio = video.videoWidth / video.videoHeight || 0.5625, side = foot.top < 1, W = side ? foot.left : all.width, H = all.height;
+  const put = (e, x, y, w, h) => Object.assign(e.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
+  const low = side ? H - 44 - $('message').offsetHeight : foot.top, left = safe.left, roomy = W - left > 480;
+  text.className = '';
+  let headW = (side ? W : all.width - safe.left - (all.right - safe.right)), box;
+  if (look === 'text') {
+    const small = ratio < 1 ? Math.min(200, Math.max(64, W * 0.17)) : Math.min(320, Math.max(112, W * 0.3)), tall = Math.min(small / ratio, H * 0.36), wide = tall * ratio;
+    const x = (side ? W : safe.right) - wide - 12, y = safe.top + 12;
+    put($('picture'), x, y, wide, tall);
+    $('picture').className = 'fill';
+    headW = x - left;
+    const top = roomy ? y + 58 : y + Math.max(tall, 54) + 8;
+    box = [left, top, (roomy ? x : side ? W : all.width) - left, low - top];
+  } else {
+    // The whole film is shown. Up to 8 percent is cut at two edges if it then fills the screen.
+    const full = side ? all.width : W, fill = Math.abs(ratio / (full / H) - 1) < 0.08, w = Math.min(full, H * ratio), h = w / ratio;
+    const beside = Math.min(720, W - left - w - 24), under = low - (safe.top + 62) - h;
+    let x = (full - w) / 2, y = (H - h) / 2;
+    if (look === 'both') {
+      if (beside >= 260) { x = Math.max(left, (W - w - beside - 24) / 2); box = [x + w + 24, safe.top + 64, beside, low - safe.top - 72]; }
+      else if (under >= 170) { y = safe.top + 62; box = [left, y + h + 8, all.width - left * 2, under - 8]; }
+      else {
+        // Over the film. Captions in a film are mostly low, so the text is high unless the user moves it.
+        const size = overSize(), tall = Math.round(size * 1.28) * (H > 600 ? 4 : 3) + 26;
+        text.className = 'over';
+        box = [0, $('low').checked ? low - tall : safe.top + 62, W, tall];
+      }
+    }
+    if (fill) put($('picture'), 0, 0, full, H); else put($('picture'), x, y, w, h);
+    $('picture').className = fill ? 'fill' : '';
+  }
+  put($('head'), left, safe.top, headW, 54);
+  $('head').style.height = '';
+  if (box) { put(text, ...box); fit(); }
+  spans.mark = '';
+}
+const overSize = () => Math.round(Math.min(40, Math.max(28, innerWidth * 0.076)));
 
 let spans = [];
 function drawText(b) {
   const phrases = phraseList(b), list = [];
   spans = b.words.map(([, , w], i) => node('span', { textContent: w, className: b.stress.includes(i) ? 'stress' : '' }));
-  spans.forEach((s, i) => { if (b.breaths.includes(i)) list.push(node('i', { className: 'breath' })); list.push(s, ' '); });
+  spans.forEach((s, i) => { s.classList.toggle('pause', b.breaths.includes(i + 1)); list.push(s, ' '); });
   $('text').replaceChildren(...list);
   spans.phrases = phrases;
   fit();
 }
-/** The largest type at which the block fits. On a phone it never gets too small to read: a long block scrolls instead. */
+/** The largest type at which the part fits. It never gets too small to read: a long part scrolls instead. */
 function fit() {
-  const box = $('text'), phone = small.matches;
-  box.classList.remove('long');
-  if (phone && !('stage' in body.dataset)) { box.style.fontSize = ''; return; }
-  const least = phone ? 30 : 20;
-  let lo = least, hi = phone ? 52 : 76;
-  const fits = () => box.scrollHeight <= box.clientHeight + 1 && box.scrollWidth <= box.clientWidth + 1;
+  const box = $('text'), over = box.classList.contains('over');
+  const least = 30, fits = () => box.scrollHeight <= box.clientHeight + 1 && box.scrollWidth <= box.clientWidth + 1;
+  let lo = over ? overSize() : least, hi = over ? lo : Math.min(72, Math.max(52, box.clientWidth / 14));
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
     box.style.fontSize = mid + 'px';
     if (fits()) lo = mid; else hi = mid - 1;
   }
   box.style.fontSize = lo + 'px';
-  box.classList.toggle('long', lo === least && !fits());
+  box.classList.toggle('long', !fits());
   box.scrollTop = 0;
 }
 function highlight(b, t) {
@@ -233,65 +302,60 @@ function highlight(b, t) {
   if (spans.mark === mark) return;
   spans.mark = mark;
   spans.forEach((s, i) => {
+    s.classList.toggle('past', i < p[cur].from || (cur === k && i < w));
     s.classList.toggle('now', i >= p[cur].from && i < p[cur].to);
     s.classList.toggle('next', !!p[cur + 1] && i >= p[cur + 1].from && i < p[cur + 1].to);
     s.classList.toggle('word', i === w && !over && cur === k);
   });
   const el = spans[p[cur].from], box = $('text');
-  if (box.classList.contains('long')) box.scrollTo({ top: el.offsetTop - box.clientHeight / 4, behavior: 'smooth' });
+  if (box.classList.contains('long')) box.scrollTo({ top: el.offsetTop - (box.classList.contains('over') ? -2 : box.clientHeight / 4), behavior: 'smooth' });
 }
-function clearMarks() { spans.mark = ''; spans.forEach(s => s.classList.remove('now', 'next', 'word')); }
+function clearMarks() { spans.mark = ''; spans.forEach(s => s.classList.remove('past', 'now', 'next', 'word')); }
 
-function bar(used, target) {
-  const full = Math.max(target * 1.5, used), pc = x => 100 * x / full + '%';
-  $('used').style.width = pc(Math.min(used, target));
-  $('over').style.left = $('mark').style.left = pc(target);
-  $('over').style.width = pc(Math.max(0, used - target));
-  $('timeText').textContent = used > target + 0.05 ? `${secs(used - target)} over the plan` : used ? `${secs(used)} of ${secs(target)}` : `${secs(target)} planned`;
+function timer(used, target) {
+  $('clock').textContent = `${used.toFixed(1)} / ${target.toFixed(1)} s`;
+  $('strip').style.setProperty('--done', Math.min(1, used / target));
+}
+function drawStrip() {
+  $('strip').replaceChildren(...project.blocks.map((b, i) => node('span', { className: i === current && state !== 'idle' ? 'here' : done(b) ? 'has' : '' }, node('i'))));
+  $('where').textContent = `${current + 1} / ${project.blocks.length}`;
+  $('parts').setAttribute('aria-label', `Part ${current + 1} of ${project.blocks.length}`);
 }
 
 function show() {
-  const b = block(), n = project.blocks.length;
-  $('blocks').replaceChildren(...project.blocks.map((x, i) => {
-    const e = node('button', { textContent: i + 1, className: done(x) ? 'has' : '', onclick: () => go(i) });
-    e.setAttribute('aria-current', i === current);
-    e.setAttribute('aria-label', `Block ${i + 1}${done(x) ? ', recorded' : ''}`);
-    return e;
-  }));
-  $('blocks').children[current].scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  $('where').textContent = `Block ${current + 1} of ${n}` + (small.matches ? `, ${secs(planned(b))}` : '') + (b.now === b.first ? '' : ', words changed');
+  const b = block(), t = best(b);
+  drawStrip();
+  $('takeText').textContent = !t ? '' : t.cut ? `Take ${t.number}: cut off` : `Take ${t.number}, ${secs(t.spoken)}`;
+  const text = b.now.text.toLowerCase(), names = b.first.say.filter(([w]) => text.includes(w.toLowerCase()));
   $('hint').textContent = b.first.hint;
-  const text = b.now.text.toLowerCase();
-  $('say').replaceChildren(...b.first.say.filter(([w]) => text.includes(w.toLowerCase())).map(([w, how]) => node('span', {}, node('b', { textContent: w }), ': ' + how)));
+  $('say').replaceChildren(...names.flatMap(([w, how]) => [node('dt', { textContent: w }), node('dd', { textContent: how })]));
+  $('marks').hidden = !b.now.stress.length;
+  $('notes').hidden = !b.first.hint && !names.length && !b.now.stress.length;
   drawText(b.now);
-  $('sheet').classList.toggle('review', b.takes.length > 0);
-  bar(0, planned(b));
-  $('takes').replaceChildren(...b.takes.map(t => takeRow(b, t)).reverse());
-  $('sheet').scrollTop = 0;
-  $('speed').value = Math.round(speed * 100);
-  $('speedText').textContent = Math.round(speed * 100) + '%';
-  $('hear').checked = hear;
+  timer(0, planned(b) / speed);
+  drawTakes();
   buttons();
   if (state === 'idle') seek(video, clip(current)[0]);
 }
 
-function takeRow(b, t) {
-  const used = b.chosen === t.id, name = node('span', { className: 'name' }, node('b', { textContent: 'Take ' + t.number }), `${secs(t.spoken)}, ${against(t.spoken - planned(b))}`);
-  const li = node('li', {}, name,
-    node('button', { textContent: session?.take === t.id ? 'Stop' : 'Play', onclick: () => session?.take === t.id ? halt() : playTake(b, t) }),
-    used ? node('span', { className: 'used', textContent: 'In the film' }) : node('button', { textContent: t.cut ? 'Use it anyway' : 'Use this one', onclick: () => { b.chosen = t.id; b.byHand = true; saveState(); show(); } }),
-    node('button', { textContent: 'Delete', onclick: () => deleteTake(b, t) }));
-  li.dataset.take = t.number;
-  li.classList.toggle('cut', !!t.cut);
-  if (t.problem) li.append(node('span', { className: 'bad', textContent: t.problem }));
-  if (t.text !== b.now.text) li.append(node('span', { className: 'bad', textContent: 'Recorded with the earlier words.' }),
-    node('button', { textContent: 'It has the new words', onclick: async () => { t.text = b.now.text; await saveTake(t); show(); } }));
-  return li;
+function drawTakes() {
+  const b = block();
+  $('takes').replaceChildren(...b.takes.map(t => {
+    const used = b.chosen === t.id, old = t.text !== b.now.text, note = [t.problem, old ? 'Other text.' : ''].filter(Boolean).join(' ');
+    const li = node('li', {}, node('button', { className: 'use', onclick: () => { b.chosen = t.id; b.byHand = true; saveState(); show(); } },
+      node('span', { className: 'name' }, `Take ${t.number}, ${secs(t.spoken)}`, ...(note ? [node('small', { textContent: note })] : [])), ...(used ? [icon('check')] : [])),
+      ...(old ? [node('button', { textContent: 'Text is right', onclick: async () => { t.text = b.now.text; await saveTake(t); show(); } })] : []),
+      node('button', { className: 'play', ariaLabel: `Play take ${t.number}`, onclick: () => { $('takesBox').close(); playTake(b, t); } }, icon('play')),
+      node('button', { className: 'delete', ariaLabel: `Delete take ${t.number}`, onclick: () => deleteTake(b, t) }, icon('bin')));
+    li.dataset.take = t.number;
+    li.firstChild.setAttribute('aria-pressed', used);
+    return li;
+  }).reverse());
 }
 
 function go(i) {
   if (state === 'guide' || state === 'take') halt();
-  if (state !== 'idle' || i < 0 || i >= project.blocks.length || !$('editor').hidden) return;
+  if (state !== 'idle' || i < 0 || i >= project.blocks.length) return;
   current = i;
   say('');
   show();
@@ -304,9 +368,9 @@ function sleepMic() { if (PHONE || navigator.audioSession) mic.close(); }
 
 async function startMic(id) {
   const problem = Mic.problem(), again = armed;
-  if (problem) { say(problem, true); return false; }
+  if (problem) { say(problem); return false; }
   setState('busy');
-  say(again ? '' : 'Allow the microphone when the browser asks.');
+  say('');
   try {
     let wanted = id;
     try { wanted ??= localStorage.voiceboothMic; } catch {}
@@ -316,14 +380,14 @@ async function startMic(id) {
     $('micSelect').value = active;
     const label = mic.track.label;
     armed = true;
-    if (!again || id) say(/airpods|bluetooth|hands-?free|headset|buds/i.test(label) ? `This headset may sound like a phone call. The microphone of the ${PHONE ? 'phone' : 'computer'} is often better.${PHONE ? ' Turn Bluetooth off to use it.' : ''}` : 'Say something until the level is good. Then record.');
+    if ((!again || id) && /airpods|bluetooth|hands-?free|headset|buds/i.test(label)) tip = `${label} may sound like a phone call. The microphone of the ${PHONE ? 'phone' : 'computer'} is often better.`;
     try { localStorage.voiceboothMic = active; } catch {}
     stayAwake();
     return true;
   } catch (e) {
     mic.close();
     armed = false;
-    say(Mic.explain(e), true);
+    say(Mic.explain(e));
     return false;
   } finally { setState('idle'); }
 }
@@ -335,7 +399,7 @@ async function stayAwake() {
 function micGone(text) {
   if (state === 'busy') return;
   if (state === 'rec') finish(false, text);
-  else { if (state === 'count') halt(); mic.close(); say(armed ? 'The microphone was taken away. It starts again when you record.' : '', true); buttons(); }
+  else { if (state === 'count') halt(); mic.close(); buttons(); }
 }
 mic.onlost = () => micGone('The microphone was disconnected.');
 mic.onpause = () => micGone('The phone took the microphone away.');
@@ -352,11 +416,11 @@ function meter() {
     const now = performance.now(), p = mic.level();
     peaks.push([now, p]);
     peaks = peaks.filter(x => now - x[0] < 2500);
-    const quick = Math.max(...peaks.filter(x => now - x[0] < 120).map(x => x[1])), slow = Math.max(...peaks.map(x => x[1]));
+    const stage = state === 'rec' || state === 'count', slow = Math.max(...peaks.map(x => x[1]));
     const db = x => 20 * Math.log10(Math.max(x, 1e-5));
-    $('meter').firstElementChild.style.transform = `scaleX(${1 - Math.max(0, Math.min(1, (db(quick) + 60) / 60))})`;
-    const text = slow > 0.96 ? 'Too loud. Move back.' : db(slow) > -34 ? 'Good level' : db(slow) > -56 ? 'Quiet. Move closer.' : 'No voice yet';
-    if ($('levelText').textContent !== text) { $('levelText').textContent = text; $('levelText').className = /Move/.test(text) ? 'warn' : ''; }
+    if (state === 'count') return void requestAnimationFrame(meter);
+    const text = !stage ? '' : slow > 0.96 ? 'Too loud' : db(slow) > -34 ? '' : db(slow) > -56 ? 'Too quiet' : 'No sound';
+    if ($('level').textContent !== text) $('level').textContent = text;
   }
   requestAnimationFrame(meter);
 }
@@ -373,7 +437,7 @@ function videoClock(from, rate) {
   if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(frame);
   return {
     began,
-    tick() { if (!video.requestVideoFrameCallback && !video.paused) add(performance.now(), video.currentTime); },
+    tick() { if (live && !video.requestVideoFrameCallback && !video.paused) add(performance.now(), video.currentTime); },
     get zero() { return marks.length > 2 ? [...marks].sort((a, b) => a - b)[marks.length >> 1] : began; },
     stop() { live = false; },
   };
@@ -389,12 +453,13 @@ async function record(all = false, follow = false) {
   if (session !== me || document.hidden) { session = null; return; }
   stayAwake();
   if (mic.ctx && mic.ctx.state !== 'running') mic.ctx.resume();
+  peaks = [];
   setState('count');
   say('');
-  bar(0, planned(block()) / speed);
+  drawStrip();
+  timer(0, planned(block()) / speed);
   clearMarks();
   $('liveText').textContent = 'Get ready';
-  $('clock').textContent = '';
   mic.blocks = mic.blocks.slice(-20);
   mic.keep();
   const ready = seek(video, from);
@@ -419,10 +484,10 @@ async function record(all = false, follow = false) {
     if (session !== me || state !== 'rec') return;
     clock.tick();
     const t = (performance.now() - clock.zero) / 1000;
-    if (video.currentTime >= to - 0.03) video.pause();
+    me.now = () => Math.min(to, from + (performance.now() - clock.zero) / 1000 * speed);
+    if (video.currentTime >= to - 0.03) video.pause(); else if (stuck(me)) { clock.stop(); rescue(me.now); }
     highlight(b.now, from + t * speed);
-    bar(Math.max(0, t - lead), target);
-    $('clock').textContent = secs(Math.max(0, t - lead));
+    timer(Math.max(0, t - lead), target);
     if (mic.heardAt && performance.now() - mic.heardAt > 1500) return finish(false, 'The microphone stopped.');
     if (t > LONGEST) return finish(false, `Recording stops after ${LONGEST / 60} minutes.`);
     requestAnimationFrame(step);
@@ -442,14 +507,14 @@ async function finish(next, note = '') {
   session = null;
   const text = b.now.text;
   if (samples.length < RATE * (PRE + 0.4)) {
-    setState('idle'); show(); say((note ? note + ' ' : '') + 'There was too little to keep. Record again.', true);
+    setState('idle'); show(); say((note ? note + ' ' : '') + 'Too short to keep.');
     return;
   }
   const { speech, peak, level, problem } = analyse(samples);
   const take = { id: `${project.id}/${b.key}/${Date.now()}`, project: project.id, block: b.key, number: Math.max(0, ...b.takes.map(t => t.number)) + 1,
     text, length: samples.length / RATE, speech, spoken: speech[1] - speech[0], speed: spread, pre: PRE,
     peak, level, lost: holes, processed: mic.processed, cut: !!note, made: Date.now(),
-    problem: note ? `Cut off. ${note} Record it again.` : holes > 1400 ? 'Some sound was lost. Record it again.' : problem };
+    problem: note ? `Cut off. ${note}` : holes > 1400 ? 'Some sound was lost.' : problem };
   take.wav = encodeWav(samples);                           // in memory only until it is stored
   b.takes.push(take);
   // A take that was cut off never goes into the film by itself.
@@ -463,16 +528,11 @@ async function finish(next, note = '') {
     return record(true, true);
   }
   show();
-  const left = project.blocks.filter(x => !done(x)).length;
-  const more = [];
-  if (take.cut); else if (b.chosen !== take.id) more.push(node('button', { textContent: 'Use take ' + take.number, onclick: () => { b.chosen = take.id; saveState(); show(); say(''); } }));
-  else if (!left) more.push(node('button', { className: 'primary wide', textContent: 'Play the film', onclick: openPreview }));
-  else if (i + 1 < project.blocks.length && !problem) more.push(node('button', { className: 'primary wide', textContent: 'Next block', onclick: () => go(i + 1) }));
-  const result = `Take ${take.number}: ${against(take.spoken - planned(b)).replace(/r$/, 'r than planned')}.`;
-  // On a phone the take itself is on the screen, with its length and its problem.
-  const row = small.matches, told = warning && saving && PHONE;
-  say([take.cut || row ? '' : result, row && !take.cut ? '' : take.problem, !row && !note && !take.problem && take.spoken > planned(b) * 1.08 ? 'The plan is only a guide.' : '', !left && !take.problem ? 'Every block has a take.' : '', chosen(b) && b.chosen !== take.id ? 'Your earlier choice stays in the film.' : '', told ? warning : ''].filter(Boolean).join(' '), !!take.problem && (!row || take.cut), ...more);
-  if (told) warning = '';
+  const more = !take.cut && b.chosen !== take.id ? [node('button', { textContent: 'Use take ' + take.number, onclick: () => { b.chosen = take.id; saveState(); show(); say(''); } })] : [];
+  const keep = PHONE && saving && !take.cut && warning && (warning !== TIP || !remember('voiceboothTold')) ? warning : '';
+  if (keep) { warning = ''; remember('voiceboothTold', 1); }
+  say([take.problem, more.length ? `Take ${chosen(b).number} is still used.` : '', tip || keep].filter(Boolean).join(' '), ...more);
+  tip = '';
   await stored;
 }
 
@@ -494,7 +554,6 @@ function halt() {
   setState('idle');
   clearMarks();
   show();
-  if (was === 'rec') say('That take was thrown away.');
 }
 
 async function saveTake(t) {
@@ -513,10 +572,10 @@ async function deleteTake(b, t) {
   store.removeTake(t.id).catch(() => {});
   saveState();
   show();
-  say(`Take ${t.number} deleted.`, false, node('button', { textContent: 'Undo', onclick: () => {
+  $('takesNote').replaceChildren(`Take ${t.number} deleted. `, node('button', { textContent: 'Undo', onclick: () => {
     b.takes.splice(at, 0, t);
     [b.chosen, b.byHand] = before;
-    saveTake(t); saveState(); say(''); show();
+    saveTake(t); saveState(); $('takesNote').textContent = ''; show();
   } }));
 }
 
@@ -528,6 +587,7 @@ async function playTake(b, t) {
   sleepMic();
   player.unlock();
   stayAwake();
+  say('');
   const me = session = { take: t.id }, [from, to] = clip(current), words = wordsOf(b, t);
   $('liveText').textContent = 'Take ' + t.number;
   setState('take');
@@ -535,24 +595,26 @@ async function playTake(b, t) {
   drawText(words);
   const wav = await soundOf(t).catch(() => null);
   if (session !== me) return;
-  if (!wav) { halt(); return say('The sound of this take is not in the storage any more.', true); }
+  if (!wav) { halt(); return say('This take is not stored any more.'); }
   const samples = decodeWav(wav);
   player.play(samples, s => {
     const at = from + (s - t.pre) * t.speed;
     return s < t.pre ? { at: from, rate: 0 } : at >= to ? { at: to, rate: 0 } : { at, rate: t.speed };
-  }, s => { highlight(words, from + (s - t.pre) * t.speed); bar(Math.max(0, Math.min(s, t.speech[1]) - t.speech[0]), planned(b)); $('clock').textContent = secs(Math.max(0, s - t.speech[0])); }, halt);
+  }, s => { highlight(words, from + (s - t.pre) * t.speed); timer(Math.max(0, Math.min(s, t.speech[1]) - t.speech[0]), planned(b)); }, halt);
 }
 
 async function hearGuide() {
   if (state === 'guide') return halt();
   if (state !== 'idle') return;
+  say('');
   const me = session = {}, b = block(), [from, to] = clip(current);
   sleepMic();
   soundFor('playback');
   stayAwake();
   video.muted = !project.guide;
-  $('liveText').textContent = project.guide ? 'Guide voice' : 'Block ' + (current + 1);
+  $('liveText').textContent = project.guide ? 'Example' : 'Part ' + (current + 1);
   setState('guide');
+  drawStrip();
   if (Math.abs(video.currentTime - from) > 0.05) video.currentTime = from;
   video.playbackRate = speed;
   await video.play().catch(() => {});                      // inside the tap, or a phone plays no sound
@@ -561,9 +623,9 @@ async function hearGuide() {
     if (session !== me) return;
     const t = video.currentTime;
     highlight(b.now, t);
-    bar(Math.max(0, t - b.first.words[0][0]) / speed, planned(b) / speed);
-    $('clock').textContent = secs(Math.max(0, t - b.first.words[0][0]) / speed);
+    timer(Math.max(0, t - b.first.words[0][0]) / speed, planned(b) / speed);
     if (t >= to || video.ended) return halt();
+    if (stuck(me)) rescue();
     requestAnimationFrame(step);
   };
   step();
@@ -604,77 +666,60 @@ async function buildReel() {
   return { samples, at, map, length: samples.length / RATE, phrases: project.blocks.map(b => phraseList(wordsOf(b, chosen(b)))) };
 }
 
-async function openPreview() {
-  $('moreBox').close();
+async function openFilm(from = 0) {
   if (state !== 'idle') return;
   sleepMic();
-  filmPlayer.unlock();
+  player.unlock();
   stayAwake();
-  film.src = url;
-  film.load();
+  say('');
   setState('busy');
-  try { reel = await buildReel(); } catch { setState('idle'); return say('The takes could not be read from the storage. Load the page again.', true); }
-  setState('idle');
-  const all = project.blocks.every(done);
-  $('filmExport').textContent = small.matches ? 'Send the zip' : 'Export';
-  $('filmExport').hidden = !all;
-  $('filmBar').replaceChildren(...project.blocks.map((b, i) => {
-    const e = node('button', { textContent: i + 1, className: chosen(b) ? '' : 'none', onclick: () => playFilm(Math.max(0, reel.at[i][0] - 0.4)) }, node('i'));
-    e.style.flex = String(reel.at[i][1] - reel.at[i][0]);
-    e.setAttribute('aria-label', 'Play from block ' + (i + 1));
-    return e;
-  }));
-  $('preview').showModal();
-  playFilm(0);
+  try { reel = await buildReel(); } catch { setState('idle'); return say('The takes could not be read. Load the page again.'); }
+  current = from;
+  $('liveText').textContent = 'All parts';
+  playFilm(from ? Math.max(0, reel.at[from][0] - 0.4) : 0);
 }
-function playFilm(from) {
-  const cut = reel.samples.subarray(Math.round(from * RATE));
-  filmLabel(true);
-  filmPlayer.play(cut, s => reel.map(s + from), s => filmAt(s + from), () => filmLabel(false));
+async function playFilm(from) {
+  const me = session = { film: true, starting: true, from }, cut = reel.samples.subarray(Math.round(from * RATE));
+  me.part = -1;
+  setState('film');
+  setTimeout(() => { if (session === me) { me.starting = false; buttons(); } }, 1800);
+  await player.play(cut, s => reel.map(s + from), s => filmAt(me, s + from), () => { if (session === me) { me.starting = false; me.ended = true; buttons(); } });
 }
-function filmLabel(on) { $('filmPlay').textContent = on ? 'Pause' : 'Play'; }
-function filmAt(s) {
-  let i = reel.at.findLastIndex(([a]) => s >= a - 0.1);
-  if (!reel) return;
-  $('filmTime').textContent = `${secs(s)} of ${secs(reel.length)}. The plan was ${secs(project.length)}.`;
-  [...$('filmBar').children].forEach((e, k) => { const [a, z] = reel.at[k]; e.lastChild.style.transform = `scaleX(${Math.max(0, Math.min(1, (s - a) / (z - a)))})`; });
-  if (i < 0) i = 0;
-  const b = project.blocks[i], w = wordsOf(b, chosen(b)).words, [a, z] = reel.at[i];
-  const t = w[0][0] + (s - a) / (z - a) * (w.at(-1)[1] - w[0][0]);
-  const p = reel.phrases[i].findLast(x => t >= x.start - 0.1);
-  $('filmText').textContent = p && s <= z + 0.4 ? p.text : '';
-  $('filmNote').textContent = chosen(b) ? '' : project.guide ? `Block ${i + 1} has no take yet. You hear the guide voice.` : `Block ${i + 1} has no take yet.`;
+function filmAt(me, s) {
+  if (session !== me) return;
+  if (me.starting) { me.starting = false; buttons(); }
+  const i = Math.max(0, reel.at.findLastIndex(([a]) => s >= a - 0.4)), b = project.blocks[i], shown = wordsOf(b, chosen(b)), w = shown.words, [a, z] = reel.at[i];
+  if (me.part !== i) {
+    me.part = current = i;
+    drawStrip();
+    drawText(shown);
+    buttons();
+    const note = chosen(b) ? '' : `Part ${i + 1} has no take.`;
+    if ($('message').textContent !== note) say(note);
+  }
+  highlight(shown, w[0][0] + (s - a) / (z - a) * (w.at(-1)[1] - w[0][0]));
+  timer(s, reel.length);
+  $('strip').style.setProperty('--done', Math.max(0, Math.min(1, (s - a) / (z - a))));
 }
 async function toggleFilm() {
-  if (!filmPlayer.playing) return playFilm(0);
-  if (filmPlayer.paused) { await filmPlayer.resume(); filmLabel(true); } else { await filmPlayer.pause(); filmLabel(false); }
+  if (session.ended || !player.playing) return playFilm(0);
+  if (player.paused) await player.resume(); else await player.pause();
+  buttons();
 }
 
 /* ---------- Export ---------- */
 
 function openExport() {
-  $('moreBox').close();
   if (state !== 'idle') return;
   sleepMic();
-  const missing = [], odd = [];
-  $('exportList').replaceChildren(...project.blocks.map((b, i) => {
-    const t = chosen(b);
-    if (!t) missing.push(i + 1); else if (t.text !== b.now.text) odd.push(i + 1);
-    return node('li', { className: t && !t.problem ? '' : 'bad' }, `Block ${i + 1}: ` + (t ? `take ${t.number}, ${secs(t.spoken)}, ${against(t.spoken - planned(b))}. ${t.problem}` : 'no take yet'));
-  }));
-  const names = x => (x.length > 1 ? 'Blocks ' : 'Block ') + x.join(', ');
-  $('exportNote').className = missing.length || odd.length ? 'bad' : '';
-  $('exportNote').textContent = [missing.length ? `${names(missing)} ${missing.length > 1 ? 'have' : 'has'} no take in the film yet.` : '',
-    odd.length ? `${names(odd)}: the take was recorded with the earlier words, so those words are exported.` : '',
-    !missing.length && !odd.length ? 'The zip has these takes, all other takes, and the final text with its times.' : ''].filter(Boolean).join(' ');
+  const missing = project.blocks.map((b, i) => done(b) ? 0 : i + 1).filter(Boolean);
+  const lines = project.blocks.map((b, i) => { const t = chosen(b); return !t ? '' : t.problem ? `Part ${i + 1}: ${t.problem}` : t.text !== b.now.text ? `Part ${i + 1} was recorded with other text.` : ''; }).filter(Boolean);
+  if (missing.length) lines.unshift(missing.length > 1 ? `Parts ${missing.join(', ')} have no take.` : `Part ${missing[0]} has no take.`);
+  $('exportList').replaceChildren(...lines.map(textContent => node('li', { textContent })));
   $('exportDone').textContent = '';
-  $('exportSave').className = missing.length ? '' : 'primary';
-  const part = missing.length ? 'an unfinished' : 'the', share = canShare();
+  const share = canShare();
   $('exportShare').hidden = !share;
-  $('exportShare').className = missing.length ? '' : 'primary';
-  $('exportShare').textContent = `Send ${part} zip`;
-  if (share) $('exportSave').className = '';
-  $('exportSave').textContent = share ? 'Save on this phone' : `Save ${part} zip`;
+  $('exportSave').className = share ? '' : 'solid';
   prepareZip();
   $('export').showModal();
 }
@@ -714,25 +759,25 @@ async function prepareZip() {
   const me = zip = {}, some = project.blocks.some(b => b.takes.length);
   $('exportShare').disabled = $('exportSave').disabled = true;
   if (!some) return;
-  $('exportDone').textContent = 'Getting the zip ready.';
+  $('exportDone').textContent = 'Getting ready';
   try {
     const d = new Date(), stamp = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-');
     const file = new File([await makeZip()], `${project.id}-voice-${stamp}.zip`, { type: 'application/zip' });
     if (zip !== me) return;
     me.file = file;
-    $('exportDone').textContent = `The zip is ready: ${(file.size / 1e6).toFixed(1)} MB.`;
+    $('exportDone').textContent = `${(file.size / 1e6).toFixed(1)} MB`;
     $('exportShare').disabled = $('exportSave').disabled = false;
-  } catch { if (zip === me) $('exportDone').textContent = 'The zip could not be made. Load the page again, your takes are stored.'; }
+  } catch { if (zip === me) $('exportDone').textContent = 'The file could not be made. Load the page again. Your takes are safe.'; }
 }
 
 async function shareZip() {
   try {
     await navigator.share({ files: [zip.file] });
-    $('exportDone').textContent = 'Keep your takes here until the zip has arrived.';
+    $('exportDone').textContent = 'Keep your takes until the file has arrived.';
   } catch (e) {
     if (e.name === 'AbortError') return;
     saveZip();                                             // some phones do not share a zip
-    $('exportDone').textContent = `This phone does not share a zip from here. ${zip.file.name} is in your downloads: attach it to a message.`;
+    $('exportDone').textContent = `This phone cannot send it from here. ${zip.file.name} is in Downloads. Attach it to a message.`;
   }
 }
 
@@ -740,83 +785,101 @@ function saveZip() {
   const link = URL.createObjectURL(zip.file), a = node('a', { href: link, download: zip.file.name });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(link), 60000);
-  $('exportDone').textContent = IOS ? `${zip.file.name} goes to the Files app, under Downloads. Send that file back.` : `${zip.file.name} is in your downloads. Send that file back.`;
+  $('exportDone').textContent = `${zip.file.name} is in ${IOS ? 'Files, Downloads' : 'Downloads'}.`;
 }
 
 /* ---------- Editing words ---------- */
 
-function editor(on) {
-  if (on && state !== 'idle') return;
-  $('editor').hidden = !on;
-  $('text').hidden = on;
-  if (on) { $('editText').value = block().now.text; $('editReset').hidden = block().now === block().first; $('editText').focus(); }
-  for (const id of ['record', 'recordAll', 'guide', 'edit', 'more', 'next', 'previewOpen', 'exportOpen']) $(id).disabled = on;
-  if (on) body.dataset.editing = ''; else delete body.dataset.editing;
-}
-$('editor').onsubmit = e => {
-  e.preventDefault();
+const box = id => { if (state === 'idle') $(id).showModal(); };
+$('edit').onclick = () => { $('editText').value = block().now.text; $('editReset').hidden = block().now === block().first; box('editor'); };
+$('editor').querySelector('form').onsubmit = () => {
   const b = block(), text = tidy($('editText').value);
-  if (!text) return;
+  if (!text || text === b.now.text) return;
   b.now = reword(b.first, text);
-  editor(false);
   saveState();
   show();
-  say(b.takes.length ? 'Words saved. Record this block again, so that the voice has the same words.' : 'Words saved.');
+  say(b.takes.length ? 'Text changed. Record this part again.' : '');
 };
-$('editCancel').onclick = () => { editor(false); show(); };
-$('editReset').onclick = () => { $('editText').value = block().first.text; $('editText').focus(); };
-$('edit').onclick = () => editor(true);
+$('editReset').onclick = () => { $('editText').value = block().first.text; };
 
 /* ---------- Buttons and keys ---------- */
 
 function main() {
-  if (state === 'rec') finish(true);
-  else if (state === 'idle') armed ? record() : startMic();
-  else if (state === 'guide' || state === 'take') { halt(); if (armed && !small.matches) record(); }
+  if (state === 'rec') finish(false);
+  else if (state === 'idle') record();
+  else if (state === 'film') toggleFilm();
+  else if (state !== 'busy') halt();
 }
 $('record').onclick = main;
-$('recordAll').onclick = () => { $('moreBox').close(); if (state === 'idle') { current = 0; show(); record(true); } };
-$('discard').onclick = quit;
-$('guide').onclick = hearGuide;
-$('previewOpen').onclick = openPreview;
-$('exportOpen').onclick = openExport;
+$('listen').onclick = () => { const b = block(), t = best(b); if (state === 'film') halt(); else if (t) playTake(b, t); else hearGuide(); };
+$('next').onclick = () => {
+  if (state === 'film') { halt(); openExport(); } else if (state === 'rec') finish(true); else if (project.blocks.every(done)) openFilm(); else go(open_());
+};
+$('look').onclick = () => setLook(ORDER[(ORDER.indexOf(look) + 1) % ORDER.length]);
+$('notes').onclick = () => box('notesBox');
+$('takesOpen').onclick = () => { $('takesNote').textContent = ''; box('takesBox'); };
+$('parts').onclick = () => {
+  const film = state === 'film';
+  if (film && player.playing && !player.paused) toggleFilm();
+  $('partsList').replaceChildren(...project.blocks.map((b, i) => {
+    const e = node('li', {}, node('button', { onclick: () => { $('partsBox').close(); if (film && state === 'film') playFilm(Math.max(0, reel.at[i][0] - 0.4)); else go(i); } },
+      node('span', { className: 'name', textContent: `${i + 1}  ${b.now.text}` }), ...(done(b) ? [icon('check')] : [])));
+    e.firstChild.setAttribute('aria-current', i === current);
+    return e;
+  }));
+  $('partsBox').showModal();
+};
+$('more').onclick = () => {
+  const some = project.blocks.some(b => b.takes.length);
+  $('guide').hidden = $('hearBox').hidden = !project.guide;
+  $('recordAll').hidden = project.blocks.length < 2;
+  $('filmOpen').hidden = $('exportOpen').hidden = $('erase').hidden = !some && !project.old.length;
+  $('micRow').hidden = !armed || $('micSelect').options.length < 2;
+  $('placeRow').hidden = !$('text').classList.contains('over');
+  $('speed').value = Math.round(speed * 100);
+  $('speedText').textContent = Math.round(speed * 100) + '%';
+  $('hear').checked = hear;
+  box('menu');
+};
+/** A row of the menu closes it first. */
+const row = (id, run) => { $(id).addEventListener('click', () => { $('menu').close(); run(); }); };
+row('guide', hearGuide);
+row('recordAll', () => { current = 0; show(); record(true); });
+row('filmOpen', () => openFilm());
+row('exportOpen', openExport);
+$('edit').addEventListener('click', () => $('menu').close());
 $('exportSave').onclick = saveZip;
 $('exportShare').onclick = shareZip;
 $('export').addEventListener('close', () => { zip = null; });
-$('filmPlay').onclick = toggleFilm;
-$('filmClose').onclick = () => $('preview').close();
-$('preview').addEventListener('close', () => { filmPlayer.stop(); film.removeAttribute('src'); film.load(); reel = null; show(); });
-$('filmExport').onclick = () => { $('preview').close(); openExport(); };
-$('more').onclick = () => { if (state === 'idle') $('moreBox').showModal(); };
-$('micSelect').onchange = e => startMic(e.target.value);
-$('speed').oninput = e => { speed = e.target.value / 100; $('speedText').textContent = e.target.value + '%'; };
+$('micSelect').onchange = async e => { await startMic(e.target.value); sleepMic(); buttons(); };
+$('speed').oninput = e => { speed = e.target.value / 100; $('speedText').textContent = e.target.value + '%'; timer(0, planned(block()) / speed); };
 $('speed').onchange = saveState;
 $('hear').onchange = e => { hear = e.target.checked; };
+$('low').checked = remember('voiceboothLow') === '1';
+$('low').onchange = e => { remember('voiceboothLow', e.target.checked ? '1' : ''); place(); };
 document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => b.closest('dialog').close(); });
+document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e => { if (e.target === d && !d.querySelector('textarea')) { const r = d.getBoundingClientRect(); if (e.clientY < r.top || e.clientX < r.left || e.clientX > r.right || e.clientY > r.bottom) d.close(); } }));
 
-$('erase').onclick = () => {
-  $('moreBox').close();
+row('erase', () => {
   const n = project.blocks.reduce((x, b) => x + b.takes.length, project.old.length);
-  if (!n) return say('There are no takes to erase.');
-  $('confirmText').textContent = `Erase ${n === 1 ? 'the take' : `all ${n} takes`} of ${project.title} from this browser? This cannot be undone.`;
-  $('confirmYes').textContent = n === 1 ? 'Erase it' : `Erase ${n} takes`;
+  $('confirmText').textContent = n === 1 ? 'Delete the take?' : `Delete all ${n} takes?`;
   $('confirmYes').onclick = async () => {
     $('confirm').close();
     try { await store.eraseTakes(project.id); } catch { return storageFailed(); }
     project.old = [];
     for (const b of project.blocks) { b.takes = []; b.chosen = null; b.byHand = false; }
-    saveState(); show(); say('All takes are erased.');
+    saveState(); say(''); show();
   };
   $('confirm').showModal();
-};
+});
 $('leave').onclick = () => { if (state !== 'busy') history.back(); };
 /** The back button and the back gesture of a phone close what is open before they leave the project. */
 addEventListener('popstate', () => {
   if (body.dataset.view !== 'booth') { if (history.state?.booth) history.back(); return; }
   const box = document.querySelector('dialog[open]');
-  if (box || state !== 'idle' || !$('editor').hidden) {
+  if (box || state !== 'idle') {
     history.pushState({ booth: true }, '');
-    if (box) box.close(); else if (state === 'rec') finish(false, 'You went back.'); else if (state !== 'idle' && state !== 'busy') halt(); else if (state === 'idle') { editor(false); show(); }
+    if (box) box.close(); else if (state === 'rec') finish(false, 'You went back.'); else if (state !== 'busy') halt();
     return;
   }
   mic.close();
@@ -831,48 +894,37 @@ addEventListener('popstate', () => {
   showRecent();
 });
 
-/** On a phone the settings live in the More box, on a computer at the foot of the page. */
-function arrange() {
-  if (small.matches) $('moreList').append(document.querySelector('.ends'), $('recordAll'), $('settings')); else { document.querySelector('header').append(document.querySelector('.ends')); $('discard').before($('recordAll')); document.querySelector('.set').append($('settings')); $('moreBox').close(); }
-  if (project) show();
-}
-small.addEventListener('change', arrange);
-arrange();
-
 const typing = e => e.target.closest?.('textarea, select, input:not([type=checkbox]):not([type=range])');
 addEventListener('keydown', e => {
-  if (body.dataset.view !== 'booth' || typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
-  const dialog = document.querySelector('dialog[open]');
+  if (body.dataset.view !== 'booth' || typing(e) || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return;
   if (e.code === 'Space') {
-    if (dialog && dialog !== $('preview')) return;
     e.preventDefault();
     if (e.repeat) return;
-    if (dialog) toggleFilm(); else if ($('editor').hidden) main();
-  } else if (dialog) return;
-  else if (e.key === 'Escape') { quit(); }
-  else if (e.target.id !== 'speed' && e.key === 'ArrowRight') go(current + 1);
-  else if (e.target.id !== 'speed' && e.key === 'ArrowLeft') go(current - 1);
+    if (state === 'rec' && session.all) finish(true); else main();
+  } else if (e.key === 'Escape') quit();
+  else if (e.key === 'ArrowRight') go(current + 1);
+  else if (e.key === 'ArrowLeft') go(current - 1);
+  else if (e.key === 'v') $('look').click();
 });
 // Space always records, so it must not also press the button that has the focus.
-addEventListener('keyup', e => { if (e.code === 'Space' && body.dataset.view === 'booth' && !typing(e) && (!document.querySelector('dialog[open]') || $('preview').open)) e.preventDefault(); });
+addEventListener('keyup', e => { if (e.code === 'Space' && body.dataset.view === 'booth' && !typing(e) && !document.querySelector('dialog[open]')) e.preventDefault(); });
 addEventListener('beforeunload', e => { if (state === 'rec' || (project && !saving && project.blocks.some(b => b.takes.length))) e.preventDefault(); });
 document.addEventListener('visibilitychange', async () => {
   if (!document.hidden) return;
-  if (state === 'rec') await finish(false, PHONE ? 'The screen locked or another app came up.' : 'The page was hidden.');
+  if (state === 'rec') await finish(false, PHONE ? 'The screen locked or another app opened.' : 'The page was hidden.');
   else if (state !== 'idle' && state !== 'busy') halt();
-  if (filmPlayer.playing && !filmPlayer.paused) { filmPlayer.pause(); filmLabel(false); }
   if (PHONE && document.hidden && state === 'idle') { mic.close(); buttons(); }
 });
-let sized;
-new ResizeObserver(() => { clearTimeout(sized); sized = setTimeout(() => { if (project && !$('text').hidden && !(small.matches && state === 'rec')) fit(); }, 60); }).observe($('words'));
-document.fonts?.ready.then(() => { if (project) fit(); });
+new ResizeObserver(place).observe(booth);
+new ResizeObserver(place).observe($('foot'));
+document.fonts?.ready.then(place);
 
 /* ---------- Start screen ---------- */
 
 $('openFile').onclick = () => $('projectInput').click();
 $('projectInput').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) open(f); };
 $('tryDemo').onclick = async () => {
-  try { const r = await fetch('demo/demo.voicebooth'); if (!r.ok) throw 0; await open(await r.blob()); } catch { startError('The demo did not load. Check the connection.'); }
+  try { const r = await fetch('demo/demo.voicebooth'); if (!r.ok) throw 0; await open(await r.blob()); } catch { startError('The demo did not load. Are you online?'); }
 };
 $('usePlain').onclick = () => { $('plainError').hidden = true; $('plain').showModal(); };
 $('plainFile').onchange = async e => { const f = e.target.files[0]; if (f) $('plainText').value = await f.text(); };

@@ -123,7 +123,8 @@ export const unfit = page => page.evaluate(() => {
     if (!e.closest('#blocks') && (r.left < -1 || r.right > innerWidth + 1)) out.push(name + ' is outside');
   }
   const r = document.getElementById('record').getBoundingClientRect();
-  if (r.height && (r.bottom > innerHeight || r.top < innerHeight / 2)) out.push('the record button is not at the thumb');
+  const far = innerWidth > innerHeight ? r.left < innerWidth * 0.8 : r.top < innerHeight / 2;      // on its side the thumb is at the right edge
+  if (r.height && (r.bottom > innerHeight || far)) out.push('the record button is not at the thumb');
   if (/Space|Esc|drop/.test(document.body.innerText)) out.push('speaks of keys or dropping');
   return out;
 });
@@ -140,5 +141,4 @@ export async function start(t, { args = [], options = {}, init } = {}) {
   return b;
 }
 export const demo = async page => { await page.tap('#tryDemo'); await page.waitForSelector('#booth', { state: 'visible' }); };
-export const micOn = async page => { await page.tap('#record'); await page.waitForSelector('body[data-mic=on][data-state=idle]'); };
 export const tapTake = async (page, ms) => { await page.tap('#record'); await recording(page); await page.waitForTimeout(ms); await page.tap('#record'); await idle(page); };

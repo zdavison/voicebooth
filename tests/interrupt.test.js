@@ -1,55 +1,56 @@
 // What a phone does to a page: locks, takes the microphone, drops the page, refuses. Chromium, not a real phone.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { recording, say, unfit, start, demo, micOn, tapTake } from './help.js';
+import { recording, say, unfit, start, demo, tapTake } from './help.js';
 
 test('interruptions: finished takes stay, a cut-off take is marked and stays out of the film', { timeout: 90000 }, async t => {
   const { page, errors } = await start(t);
-  await demo(page); await micOn(page);
+  await demo(page);
   await tapTake(page, 1500);
   // The screen locks while recording.
   await page.tap('#record'); await recording(page); await page.waitForTimeout(1500);
   await page.evaluate(() => window.hide(true));
   await page.waitForFunction(() => document.querySelectorAll('#takes li').length === 2);
   assert.match(await page.textContent('li[data-take="2"]'), /Cut off\. The screen locked/);
-  assert.match(await page.textContent('li[data-take="1"]'), /In the film/);
+  assert.equal(await page.getAttribute('li[data-take="1"] .use', 'aria-pressed'), 'true');
+  assert.match(await page.textContent('#message'), /Cut off/);
   await page.waitForFunction(() => window.track.readyState === 'ended');
   await page.evaluate(() => window.hide(false));
   // A call takes the microphone: the next block has only a cut-off take, so it still counts as open.
-  await page.tap('#blocks button:nth-child(2)');
+  await page.tap('#parts'); await page.tap('#partsList li:nth-child(2) button');
   await page.tap('#record'); await recording(page); await page.waitForTimeout(1500);
   await page.evaluate(() => window.track.dispatchEvent(new Event('mute')));
   await say(page, /The phone took the microphone away/);
-  assert.equal(await page.locator('#takes .used').count(), 0);
-  assert.equal(await page.locator('#blocks .has').count(), 1);
+  assert.equal(await page.locator('#takes [aria-pressed=true]').count(), 0);
+  assert.equal(await page.locator('#strip .has').count(), 1);
   assert.equal(await page.isVisible('#next'), false);
   // The phone drops the page and loads it again.
   await page.reload(); await page.waitForSelector('#booth', { state: 'visible' });
-  assert.match(await page.textContent('#where'), /Block 2/);
+  assert.match(await page.textContent('#where'), /2 \/ 3/);
   assert.match(await page.textContent('#takes'), /Cut off/);
   // Back closes a box first, then ends a recording and keeps it marked, then leaves.
-  await page.tap('#more'); await page.goBack(); await page.waitForSelector('#moreBox', { state: 'hidden' });
-  await micOn(page); await page.tap('#record'); await recording(page); await page.waitForTimeout(1300);
+  await page.tap('#more'); await page.goBack(); await page.waitForSelector('#menu', { state: 'hidden' });
+  await page.tap('#record'); await recording(page); await page.waitForTimeout(1300);
   await page.goBack(); await say(page, /You went back/);
   await page.goBack(); await page.waitForSelector('#start', { state: 'visible' });
   await page.waitForFunction(() => /4 takes/.test(document.getElementById('recent').textContent));
   await page.goForward(); await page.waitForTimeout(400);
   assert.equal(await page.isVisible('#start'), true);
-  await page.tap('text=Continue Paper boat'); await page.waitForSelector('#booth', { state: 'visible' });
+  await page.tap('text=Paper boat'); await page.waitForSelector('#booth', { state: 'visible' });
   assert.deepEqual(errors, []);
 });
 
 test('sharing refused falls back to a download, cancelling does nothing', { timeout: 60000 }, async t => {
   const { page } = await start(t, { init: () => { window.how = 'AbortError'; navigator.canShare = () => true; navigator.share = async () => { throw new DOMException('no', window.how); }; } });
-  await demo(page); await micOn(page); await tapTake(page, 1500);
+  await demo(page); await tapTake(page, 1500);
   await page.tap('#more'); await page.tap('#exportOpen'); await page.waitForSelector('#exportShare:enabled');
-  assert.match(await page.textContent('#exportShare'), /unfinished/);
+  assert.match(await page.textContent('#exportList'), /Parts 2, 3 have no take/);
   await page.tap('#exportShare'); await page.waitForTimeout(300);
-  assert.match(await page.textContent('#exportDone'), /ready/);
+  assert.match(await page.textContent('#exportDone'), /MB/);
   await page.evaluate(() => { window.how = 'NotAllowedError'; });
   const [d] = await Promise.all([page.waitForEvent('download'), page.tap('#exportShare')]);
   assert.match(d.suggestedFilename(), /\.zip$/);
-  assert.match(await page.textContent('#exportDone'), /does not share a zip/);
+  assert.match(await page.textContent('#exportDone'), /cannot send it from here/);
 });
 
 test('microphone refused on an iPhone and on Android: where to allow it', { timeout: 60000 }, async t => {
@@ -58,7 +59,7 @@ test('microphone refused on an iPhone and on Android: where to allow it', { time
     await demo(page); await page.evaluate(() => { window.refuse = true; });
     await page.tap('#record'); await say(page, words);
     assert.deepEqual(await unfit(page), []);
-    assert.match(await page.textContent('#record'), /Turn on the microphone/);
+    assert.equal(await page.getAttribute('body', 'data-state'), 'idle');
   }
 });
 

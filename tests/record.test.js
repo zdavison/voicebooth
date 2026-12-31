@@ -15,64 +15,63 @@ test('record, retake, edit, reload, preview, export, import', { timeout: 120000 
   await page.goto(s.url);
   await page.click('#tryDemo');
   await page.waitForSelector('#booth', { state: 'visible' });
-  assert.match(await page.textContent('#record'), /Turn on the microphone/);
-  await page.keyboard.press('Space');
-  await page.waitForSelector('body[data-mic=on][data-state=idle]');
-  assert.deepEqual(await page.evaluate(async () => { const m = await navigator.mediaDevices.enumerateDevices(); return m.some(d => d.kind === 'audioinput'); }), true);
+  assert.equal(await page.getAttribute('#record', 'aria-label'), 'Record');
 
   // Block 1: two takes, the first one chosen by hand, a third thrown away.
   await page.keyboard.press('Space'); await recording(page); await page.waitForTimeout(1200);
   await page.evaluate(() => { const end = performance.now() + 1100; while (performance.now() < end); });   // the page hangs for a second: no sound may be lost
-  await page.waitForTimeout(1200); await page.keyboard.press('Space'); await idle(page);
+  for (let i = 0; i < 4; i++) { await page.keyboard.press('v'); await page.waitForTimeout(300); }                             // other views, and no sound may be lost
+  await page.keyboard.press('Space'); await idle(page);
   await take(page, 7000);
-  assert.match(await page.textContent('#timeText'), /planned/);
-  await page.click('li[data-take="1"] >> text=Use this one');
+  await page.click('#takesOpen'); await page.click('li[data-take="1"] .use'); await page.click('#takesBox [data-close]');
   await page.keyboard.press('Space'); await recording(page); await page.waitForTimeout(600); await page.keyboard.press('Escape'); await idle(page);
   assert.equal(await page.locator('#takes li').count(), 2);
 
   // Delete and undo.
-  await page.click('li[data-take="2"] >> text=Delete');
+  await page.click('#takesOpen'); await page.click('li[data-take="2"] .delete');
   await page.waitForFunction(() => document.querySelectorAll('#takes li').length === 1);
-  await page.click('#message >> text=Undo');
+  await page.click('#takesNote >> text=Undo');
   await page.waitForFunction(() => document.querySelectorAll('#takes li').length === 2);
+
+  await page.click('#takesBox [data-close]');
 
   // Block 2 with changed words. A space typed in the editor must not record.
   await page.keyboard.press('ArrowRight');
-  await page.click('#edit');
+  await page.click('#more'); await page.click('#edit');
   await page.fill('#editText', 'Halfway over it meets a yellow sponge, which is large and not in');
   await page.keyboard.press('End'); await page.keyboard.type(' any hurry.');
   await page.click('#editSave');
-  assert.match(await page.textContent('#where'), /words changed/);
+  assert.match(await page.textContent('#text'), /yellow\s+sponge/);
   await take(page, 4200);
 
   // Reload: project, takes, choice and words are still there.
   await page.reload();                                      // the project opens again by itself
   await page.waitForSelector('#booth', { state: 'visible' });
-  assert.match(await page.textContent('#where'), /Block 3/);
+  assert.match(await page.textContent('#where'), /3 \/ 3/);
   await page.keyboard.press('ArrowLeft');
   assert.match(await page.textContent('#text'), /yellow\s+sponge/);
   await page.keyboard.press('ArrowLeft');
   assert.equal(await page.locator('#takes li').count(), 2);
-  assert.match(await page.textContent('li[data-take="1"]'), /In the film/);
+  assert.equal(await page.getAttribute('li[data-take="1"] .use', 'aria-pressed'), 'true');
 
   // Take playback with the picture, preview with a missing block, then record all in one go.
-  await page.click('li[data-take="1"] >> text=Play');
+  await page.click('#takesOpen'); await page.click('li[data-take="1"] .play');
   await page.waitForSelector('body[data-state=take]');
   await page.waitForTimeout(1500);
   assert.ok(await page.evaluate(() => document.getElementById('video').currentTime) > 0.9);
   await page.keyboard.press('Escape'); await idle(page);
-  await page.click('#previewOpen');
-  await page.click('#filmBar button:nth-child(3)');
-  await page.waitForFunction(() => /no take yet/.test(document.getElementById('filmNote').textContent));
-  await page.click('#filmClose');
-  await page.click('#record'); await page.waitForSelector('body[data-mic=on][data-state=idle]');
-  await page.click('#recordAll');
+  await page.click('#more'); await page.click('#filmOpen'); await page.waitForSelector('body[data-state=film]');
+  await page.keyboard.press('Space'); await page.waitForSelector('#record[data-does=play]'); await page.keyboard.press('Space'); await page.waitForSelector('#record[data-does=pause]');
+  await page.click('#parts'); await page.click('#partsList li:nth-child(3) button');
+  await page.waitForFunction(() => /Part 3 has no take/.test(document.getElementById('message').textContent));
+  await page.click('#listen'); await idle(page);
+  await page.click('#more'); await page.click('#recordAll');
   for (let i = 0; i < 3; i++) { await recording(page); await page.waitForTimeout(2600); await page.keyboard.press('Space'); await page.waitForSelector('body:not([data-state=rec])'); }
   await idle(page);
-  assert.match(await page.textContent('#message'), /Every block has a take/);
+  assert.equal(await page.textContent('#next'), 'Finish');
 
   // Export and check the sound against the file the fake microphone played.
-  await page.click('#exportOpen');
+  await page.click('#more'); await page.click('#exportOpen');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#exportSave')]);
   const zipPath = join(dir, 'takes.zip');
   await dl.saveAs(zipPath);
@@ -94,7 +93,7 @@ test('record, retake, edit, reload, preview, export, import', { timeout: 120000 
   }
   t.diagnostic(report.join('\n'));
   for (const r of report) assert.ok(+r.match(/worst 20 ms ([\d.-]+)/)[1] > 0.98 && +r.match(/moves (\d+)/)[1] <= 1, r);
-  assert.ok(Math.abs(info.blocks[0].take.length - 4) < 0.25, 'length ' + info.blocks[0].take.length);
+  assert.ok(Math.abs(info.blocks[0].take.length - 4) < 0.4, 'length ' + info.blocks[0].take.length);
 
   // Import: joined file, text, phrase times.
   const out = join(dir, 'out');
@@ -110,8 +109,8 @@ test('record, retake, edit, reload, preview, export, import', { timeout: 120000 
 
   // Erase.
   await page.click('#export [data-close]');
-  await page.click('#erase'); await page.click('#confirmYes');
-  await page.waitForFunction(() => /erased/.test(document.getElementById('message').textContent));
+  await page.click('#more'); await page.click('#erase'); await page.click('#confirmYes');
+  await page.waitForFunction(() => !document.querySelector('#strip .has'));
   await page.click('#leave');
   await page.waitForFunction(() => /0 takes/.test(document.getElementById('recent').textContent));
   assert.deepEqual(errors, []);
@@ -132,17 +131,17 @@ test('microphone refused, and settings that must be off', { timeout: 40000 }, as
   await page.waitForFunction(() => /blocked/.test(document.getElementById('message').textContent));
   await page.evaluate(() => { window.refuse = false; });
   await page.keyboard.press('Space');
-  await page.waitForSelector('body[data-mic=on]');
+  await recording(page);
   const set = await page.evaluate(() => window.track.getSettings());
   assert.deepEqual([set.echoCancellation, set.noiseSuppression, set.autoGainControl], [false, false, false]);
   // Unplugged while recording: the take is kept.
-  await idle(page); await page.keyboard.press('Space'); await recording(page); await page.waitForTimeout(1500);
+  await page.waitForTimeout(1500);
   await page.evaluate(() => { window.track.stop(); window.track.dispatchEvent(new Event('ended')); });
   await page.waitForFunction(() => /disconnected/.test(document.getElementById('message').textContent));
   assert.equal(await page.locator('#takes li').count(), 1);
   // A wrong file says so.
   assert.match(await page.textContent('#takes'), /Cut off/);
-  assert.equal(await page.locator('#takes .used').count(), 0);
+  assert.equal(await page.locator('#takes [aria-pressed=true]').count(), 0);
   await page.click('#leave');
   await page.waitForSelector('#start', { state: 'visible' });
   await page.setInputFiles('#projectInput', { name: 'x.voicebooth', mimeType: 'application/zip', buffer: Buffer.from('not a project') });

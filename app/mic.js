@@ -1,10 +1,10 @@
 // The microphone: opened once, always listening for the level, cut into takes by time.
-import { resample } from './sound.js';
+import { resample } from './sound.js?v=3';
 
 const UA = navigator.userAgent;
 export const IOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
 export const PHONE = IOS || /Android/.test(UA) || matchMedia('(pointer: coarse)').matches;
-const APPLE = IOS || (/AppleWebKit/.test(UA) && !/Chrome|Chromium/.test(UA));
+export const APPLE = IOS || (/AppleWebKit/.test(UA) && !/Chrome|Chromium/.test(UA));
 
 /** iPhone: what the sound is for. 'playback' uses the loudspeaker and ignores the silent switch. */
 export function soundFor(type) { if (navigator.audioSession) try { navigator.audioSession.type = type; } catch {} }

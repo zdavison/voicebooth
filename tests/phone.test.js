@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { idle, recording, knownSound, readWav, follow, temp, unfit, start, demo, micOn, tapTake, ROOT } from './help.js';
+import { idle, recording, knownSound, readWav, follow, temp, unfit, start, demo, tapTake, ROOT } from './help.js';
 import { readZip } from '../app/zip.js';
 
 for (const [width, height] of [[360, 560], [430, 780], [780, 340]]) test(`every step by touch at ${width} x ${height}`, { timeout: 90000 }, async t => {
@@ -15,27 +15,39 @@ for (const [width, height] of [[360, 560], [430, 780], [780, 340]]) test(`every 
   assert.equal(await page.getAttribute('#projectInput', 'accept'), null);
   await fit('start');
   await demo(page); await fit('opened');
-  await micOn(page); await fit('microphone on');
+  const look = async () => { await page.tap('#look'); return page.getAttribute('#booth', 'data-look'); };
+  assert.equal(await page.getAttribute('#booth', 'data-look'), 'text');
+  assert.equal(await look(), 'both'); await fit('opened, both'); assert.equal(await look(), 'film'); await fit('opened, film'); await look();
   for (let i = 0; i < 3; i++) {
     await page.tap('#record'); await recording(page);
     await page.waitForTimeout(1500);
     await fit('recording');
-    const seen = await page.evaluate(() => { const w = document.querySelector('#text .word, #text .now').getBoundingClientRect(), b = document.getElementById('text').getBoundingClientRect(); return { inside: w.top >= b.top - 2 && w.bottom <= b.bottom + 2, size: parseFloat(getComputedStyle(document.getElementById('text')).fontSize), film: document.getElementById('video').getBoundingClientRect().width }; });
-    assert.ok(seen.inside && seen.size >= 30 && seen.film >= 60, JSON.stringify(seen));
-    await page.waitForTimeout(1000);
+    // Every view during the take: words large and in sight, nothing over the words, the film as large as it can be.
+    for (const view of ['text', 'both', 'film']) {
+    assert.equal(await page.getAttribute('#booth', 'data-look'), view);
+    await page.waitForTimeout(350); await fit('recording, ' + view);
+    assert.equal(await page.getAttribute('body', 'data-state'), 'rec');
+    const seen = await page.evaluate(() => { const w = document.querySelector('#text .word, #text .now').getBoundingClientRect(), b = document.getElementById('text').getBoundingClientRect(); return { inside: w.top >= b.top - 2 && w.bottom <= b.bottom + 2, size: parseFloat(getComputedStyle(document.getElementById('text')).fontSize), film: document.getElementById('video').getBoundingClientRect().toJSON(), text: b.toJSON(),
+      over: document.getElementById('text').classList.contains('over'), foot: document.getElementById('keys').getBoundingClientRect().toJSON(), head: document.getElementById('look').getBoundingClientRect().toJSON() }; });
+    const apart = (a, b) => a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1;
+    if (view !== 'film') assert.ok(seen.inside && seen.size >= 27 && apart(seen.text, seen.foot) && apart(seen.text, seen.head) && (seen.over || apart(seen.text, seen.film)), view + JSON.stringify(seen));
+    if (view === 'text') assert.ok(seen.size >= 30 && seen.film.width >= 60 && apart(seen.film, seen.head));
+    else assert.ok(seen.film.height >= height - 1 || seen.film.width >= width - 1, 'the film fills the screen: ' + JSON.stringify(seen.film));
+    await look();
+    }
     await page.tap('#record'); await idle(page); await fit('review');
     if (i === 0) {
-      await page.tap('#takes button'); await page.waitForSelector('body[data-state=take]');
+      await page.tap('#listen'); await page.waitForSelector('body[data-state=take]');
       assert.equal(await page.evaluate(() => window.track.readyState), 'ended');      // let go, so that an iPhone plays aloud
       await fit('listening'); await page.waitForTimeout(700); await page.tap('#record'); await idle(page);
       await tapTake(page, 1500);                           // the microphone comes back by itself
     }
     if (i < 2) await page.tap('#next');
   }
-  await page.tap('#more'); await fit('more'); await page.tap('#moreBox [data-close]');
-  await page.tap('#edit'); await fit('edit'); await page.tap('#editCancel');
-  await page.tap('#next'); await page.waitForTimeout(600); await fit('film');
-  await page.tap('#filmExport'); await page.waitForSelector('#exportShare:enabled'); await fit('export');
+  for (const [button, box] of [['notes', 'notesBox'], ['takesOpen', 'takesBox'], ['parts', 'partsBox'], ['more', 'menu']]) { await page.tap('#' + button); await fit(box); await page.tap(`#${box} [data-close]`); }
+  await page.tap('#more'); await page.tap('#edit'); await fit('edit'); await page.tap('#editor [data-close]');
+  await page.tap('#next'); await page.waitForSelector('body[data-state=film]'); await page.waitForTimeout(900); await fit('film');
+  await page.tap('#next'); await page.waitForSelector('#exportShare:enabled'); await fit('export');
   await page.tap('#exportShare');
   await page.waitForFunction(() => window.shared);
   const bytes = Buffer.from(await page.evaluate(async () => { const b = new Uint8Array(await window.shared.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 30000) s += String.fromCharCode(...b.subarray(i, i + 30000)); return btoa(s); }), 'base64');

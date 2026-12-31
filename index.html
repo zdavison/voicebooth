@@ -3,133 +3,107 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; media-src blob:; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; media-src blob: data:; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#10130f">
+<meta name="theme-color" content="#000000">
 <title>voicebooth</title>
 <meta name="description" content="Record a voiceover in time with a film, one block of the script at a time.">
 <meta name="format-detection" content="telephone=no">
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css">
-<script type="module" src="app/app.js"></script>
+<link rel="stylesheet" href="style.css?v=3">
+<script type="module" src="app/app.js?v=3"></script>
 </head>
 <body data-view="start" data-state="idle">
 <noscript>voicebooth needs JavaScript.</noscript>
 
+<svg width="0" height="0" class="away" aria-hidden="true">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 6v12M15.5 6v12" stroke-width="3.4"/></symbol>
+  <symbol id="i-bin" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><rect x="5.5" y="3" width="13" height="18" rx="2"/><path d="M10.5 9.5l4 2.5-4 2.5z" fill="currentColor"/></symbol>
+  <symbol id="i-both" viewBox="0 0 24 24"><rect x="5.5" y="3" width="13" height="18" rx="2"/><path d="M9 8h6M9 11.5h6M9 15h3"/></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24"><rect x="14" y="3" width="7" height="10" rx="1.5" fill="currentColor"/><path d="M3 5h7M3 10h7M3 15.5h18M3 20.5h12"/></symbol>
+</svg>
+
 <main id="start">
-  <p class="brand">voicebooth</p>
-  <div class="open">
-    <h1>Record a voiceover in time with your film</h1>
-    <ul id="recent"></ul>
-    <button id="openFile" class="primary">Open a project file</button>
-    <p class="quiet drop">or drop the .voicebooth file here</p>
-    <p class="quiet save">Save the .voicebooth file on this phone first, then open it here.</p>
-    <p id="startError" class="error" role="alert" hidden></p>
-    <p class="others"><button id="tryDemo" class="link">Try the demo</button><button id="usePlain" class="link">Start from a video and a script</button></p>
-  </div>
-  <p class="quiet">Your files and recordings stay on this device.</p>
+  <h1>voicebooth</h1>
+  <ul id="recent" class="rows"></ul>
+  <p id="startError" role="alert" hidden></p>
+  <button id="openFile" class="solid">Open voicebooth file</button>
+  <div class="pair"><button id="tryDemo">Demo</button><button id="usePlain">New project</button></div>
   <!-- No accept filter: phones grey out endings they do not know. -->
   <input id="projectInput" type="file" class="away" tabindex="-1" aria-label="Project file">
 </main>
 
-<main id="booth">
-  <header>
-    <button id="leave" class="link" aria-label="Back to the projects"><span class="wide">voicebooth</span><svg class="small" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-    <nav id="blocks" aria-label="Blocks"></nav>
-    <div class="ends">
-      <button id="previewOpen">Play the film</button>
-      <button id="exportOpen">Export</button>
-    </div>
+<main id="booth" data-look="text">
+  <div id="picture"><video id="video" playsinline preload="auto" muted disablepictureinpicture></video></div>
+  <div id="text"></div>
+
+  <header id="head">
+    <div id="strip" aria-hidden="true"></div>
+    <button id="leave" aria-label="Back"><svg><use href="#i-back"/></svg></button>
+    <button id="parts"><span id="where"></span><svg class="tiny"><use href="#i-down"/></svg></button>
+    <p id="live"><span class="dot"></span><span id="liveText" class="away" role="status"></span><span id="clock"></span></p>
+    <span id="lookName" role="status"></span>
+    <button id="look"><svg><use/></svg></button>
+    <button id="more" aria-label="Menu"><svg><use href="#i-more"/></svg></button>
   </header>
 
-  <div id="sheet">
-    <section id="top">
-      <p id="where"></p>
-      <p id="live" role="status"><span class="dot"></span><b id="liveText"></b><span id="clock"></span></p>
-      <p id="hint"></p>
-      <p id="say"></p>
-    </section>
-
-    <section id="words">
-      <p id="text"></p>
-      <form id="editor" hidden>
-        <label for="editText">Change the words. Record exactly what is written here.</label>
-        <textarea id="editText" rows="5" spellcheck="true"></textarea>
-        <div><button class="primary" id="editSave">Save words</button><button type="button" id="editCancel">Cancel</button><button type="button" id="editReset" class="link">Back to the first version</button></div>
-      </form>
-      <div id="count" aria-live="assertive"></div>
-    </section>
-
-    <section id="timebar" aria-hidden="true"><div class="track"><i id="used"></i><i id="over"></i><i id="mark"></i></div><span id="timeText"></span></section>
-
-    <figure id="picture"><video id="video" playsinline muted preload="auto" disablepictureinpicture disableremoteplayback></video></figure>
-
-    <ul id="takes" aria-label="Takes"></ul>
-  </div>
-
-  <p id="message" role="status"></p>
-
-  <footer>
-    <div class="go">
-      <button id="record" class="primary"></button>
-      <button id="next" class="small"></button>
-      <button id="recordAll"></button>
-      <button id="discard"></button>
-      <button id="guide"></button>
-      <button id="edit">Edit words</button>
-      <button id="more" class="small">More</button>
-    </div>
-    <div class="set">
-      <div class="level"><div id="meter" aria-hidden="true"><i></i></div><span id="levelText"></span></div>
-      <div id="settings">
-        <div class="mic"><label for="micSelect">Microphone</label><select id="micSelect"></select></div>
-        <div class="speed"><label for="speed">Guide speed <output id="speedText"></output></label><input id="speed" type="range" min="85" max="115" step="5"></div>
-        <label class="check" id="hearBox"><input type="checkbox" id="hear"><span>Guide voice while I record <em>Use headphones</em></span></label>
-        <button id="erase" class="link">Erase all takes</button>
-      </div>
-    </div>
+  <footer id="foot">
+    <p id="message" role="status" hidden></p>
+    <div id="line"><button id="notes">Notes</button><span id="level" role="status"></span><button id="takesOpen"><span id="takeText"></span><svg class="tiny"><use href="#i-down"/></svg></button></div>
+    <div id="keys"><button id="listen"></button><button id="record"><i></i><b id="count"></b><svg><use/></svg></button><button id="next"></button></div>
   </footer>
 </main>
+<div id="safe" aria-hidden="true"></div>
 
-<dialog id="moreBox">
-  <h2>More</h2>
-  <div id="moreList"></div>
-  <p id="storage" class="quiet"></p>
-  <div class="row"><button data-close class="primary">Done</button></div>
+<dialog id="partsBox"><h2>Parts</h2><button data-close>Close</button><ol id="partsList" class="rows"></ol></dialog>
+
+<dialog id="takesBox"><h2>Takes</h2><button data-close>Close</button><ul id="takes" class="rows"></ul><p id="takesNote" role="status"></p></dialog>
+
+<dialog id="notesBox"><h2>Notes</h2><button data-close>Close</button><p id="hint"></p><dl id="say"></dl><p id="marks">Stress the <span class="stress">underlined</span> words.</p></dialog>
+
+<dialog id="menu"><h2>Menu</h2><button data-close>Close</button>
+  <div class="rows">
+    <button id="guide">Play example</button>
+    <button id="edit">Edit text</button>
+    <button id="recordAll">Record all parts</button>
+    <button id="filmOpen">Play all</button>
+    <button id="exportOpen">Send</button>
+    <label id="micRow">Microphone<select id="micSelect"></select></label>
+    <label>Video speed<output id="speedText" for="speed"></output><input type="range" id="speed" min="70" max="130" step="5"></label>
+    <label id="hearBox">Example in headphones<input type="checkbox" id="hear"></label>
+    <label id="placeRow">Text at bottom<input type="checkbox" id="low"></label>
+    <button id="erase">Delete all takes</button>
+  </div>
 </dialog>
 
-<dialog id="preview">
-  <video id="film" playsinline muted></video>
-  <p id="filmText"></p>
-  <p id="filmNote" class="quiet"></p>
-  <div id="filmBar"></div>
-  <div class="row"><button id="filmPlay" class="primary"></button><button id="filmClose">Close</button><button id="filmExport">Export</button><span id="filmTime"></span></div>
+<dialog id="editor"><h2>Edit text</h2><button data-close>Cancel</button>
+  <form method="dialog"><textarea id="editText" rows="6" spellcheck="true" aria-label="Text"></textarea>
+  <button id="editSave" class="solid">Save</button><button type="button" id="editReset">Undo changes</button></form>
 </dialog>
 
-<dialog id="export">
-  <h2>Export</h2>
+<dialog id="export"><h2>Send</h2><button data-close>Close</button>
   <ul id="exportList"></ul>
-  <p id="exportNote"></p>
-  <div class="row"><button id="exportShare" class="primary" hidden>Send the zip</button><button id="exportSave" class="primary">Save the zip</button><button data-close>Close</button></div>
+  <button id="exportShare" class="solid" hidden>Send file</button><button id="exportSave" class="solid">Save file</button>
   <p id="exportDone" role="status"></p>
-  <p id="exportStorage" class="quiet"></p>
 </dialog>
 
-<dialog id="plain">
-  <h2>Start from a video and a script</h2>
-  <label class="file">Video<input id="plainVideo" type="file" accept="video/*"></label>
-  <label for="plainText">Script, with an empty line between blocks</label>
-  <textarea id="plainText" rows="8"></textarea>
-  <label class="file">or a text file<input id="plainFile" type="file" accept=".txt,text/plain"></label>
-  <label class="check"><input type="checkbox" id="plainGuide"><span>The sound of the video is a guide voice</span></label>
-  <p id="plainError" class="error" role="alert" hidden></p>
-  <div class="row"><button id="plainGo" class="primary">Start</button><button data-close>Cancel</button></div>
+<dialog id="plain"><h2>New project</h2><button data-close>Cancel</button>
+  <label>Video<input id="plainVideo" type="file" accept="video/*"></label>
+  <label for="plainText">Script. Empty line = new part.</label>
+  <textarea id="plainText" rows="7"></textarea>
+  <label>Or a text file<input id="plainFile" type="file" accept=".txt,text/plain"></label>
+  <label class="check">The video has an example voice<input type="checkbox" id="plainGuide"></label>
+  <p id="plainError" role="alert" hidden></p>
+  <button id="plainGo" class="solid">Start</button>
 </dialog>
 
-<dialog id="confirm">
-  <p id="confirmText"></p>
-  <div class="row"><button id="confirmYes" class="danger"></button><button data-close autofocus>Keep them</button></div>
-</dialog>
+<dialog id="confirm"><h2 id="confirmText"></h2><button data-close>Cancel</button><p>This cannot be undone.</p><button id="confirmYes" class="solid">Delete</button></dialog>
 </body>
 </html>

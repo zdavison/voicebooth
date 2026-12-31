@@ -58,7 +58,7 @@ export async function safety() {
   try {
     const kept = await navigator.storage.persisted?.() || await navigator.storage.persist?.();
     const { quota = Infinity, usage = 0 } = await navigator.storage.estimate?.() ?? {};
-    if (quota - usage < 60e6) return 'This device has little free space. Free some, or send the zip soon.';
-    return kept ? '' : 'Send the zip when you finish. This browser may clear old takes.';
-  } catch { return 'Send the zip when you finish. This browser may clear old takes.'; }
+    if (quota - usage < 60e6) return 'Little free space. Send your takes soon.';
+    return kept ? '' : 'Your takes are only on this device. Send them when you finish.';
+  } catch { return 'Your takes are only on this device. Send them when you finish.'; }
 }

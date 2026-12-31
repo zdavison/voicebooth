@@ -2,31 +2,43 @@
 
 Record a voiceover in time with a film, one block of the script at a time: <https://zdavison.github.io/voicebooth/>
 
-Made for the phone, works on a computer. Open a project file, press record, read. The words light up in time with the picture. Keep as many takes as you like, play the film with the best ones, and export one zip. Everything stays in the browser: no upload, no account, no analytics, no requests to other sites.
+Made for the phone, works on a computer. Open a project file, press the red button, read. The words light up in time with the film. Keep as many takes as you like, then send one zip. Everything stays in the browser: no upload, no account, no analytics, no requests to other sites.
 
-## Record on a phone
+## Record
 
-The phone is the main device. Use Safari on an iPhone or Chrome on Android, held upright.
+Use Safari on an iPhone or Chrome on Android.
 
-1. Save the `.voicebooth` file on the phone (Files on an iPhone, Downloads on Android). Open the page in Safari or Chrome itself, not inside a mail or chat app, and tap **Open a project file**. Or try the demo.
-2. **Turn on the microphone**, say something, watch the level.
-3. **Record**: 3, 2, 1, then the film runs without sound and the words light up. **Stop** ends the take. The yellow mark is the planned length. It is a guide, not a limit.
-4. **Play** listens back. **Record again** makes another take; the marked one is in the film. **Next block** goes on.
-5. If a line feels wrong, **Edit words**. Say exactly what is written: the text is exported and becomes the captions.
-6. After the last block: **Play the film**, then **Send the zip**. It opens the share sheet of the phone. If the phone does not share a zip, the zip is saved and you attach it to a message.
+1. Save the `.voicebooth` file on the phone. Open the page in Safari or Chrome itself, not inside a mail or chat app, and tap **Open voicebooth file**.
+2. Tap the red button. The phone asks for the microphone the first time. After 3, 2, 1 the film runs and you read. Tap again to stop. The time at the top shows how long you speak and how long the plan is. The plan is a guide, not a limit.
+3. **Play** the take. The red button records another one. **Next** goes to the next part.
+4. **Finish** plays the whole film with your takes. **Send** opens the share sheet. If the phone cannot share a zip, it is saved in Downloads.
 
-**More** has the other choices: all blocks in one go, the microphone, the speed of the guide, the guide voice in your headphones, and erasing takes.
+The button at the top right changes the view, also while you record:
+
+- **Text**: large words, the film small in the corner. This is the view at the start.
+- **Video and text**: the film fills the screen, the words lie on its upper part. Captions in a film are mostly low, so the two do not meet; **Text at bottom** in the menu moves the words down. If there is room beside or under the film, the words stand there.
+- **Video**: only the film.
+
+The film is always shown whole. Only if it almost has the shape of the screen, up to 8 percent is cut at two edges.
+
+| Tap | For |
+|---|---|
+| **Example** | The guide voice, if the project has one. After the first take it is in the menu. |
+| **Notes** | How to say it, and how to pronounce names. Underlined words are stressed. |
+| **1 / 7** | All parts. A tick means recorded. |
+| **Take 2, 7.1 s** | All takes of this part: choose, play, delete. |
+| **...** | Edit the text, record all parts in one go, play all, send, microphone, video speed, example in the headphones, delete all takes. |
+
+If you change words, say exactly what is written: the text is sent too and becomes the captions.
 
 Good to know:
 
-- If the screen locks, a call comes or another app takes over, the recording stops. That take is marked "Cut off" and does not go into the film unless you choose it. Finished takes are never touched. If the phone drops the page, it opens again where you were.
+- If the screen locks, a call comes or another app opens, the recording stops. That take is marked "Cut off" and is not used unless you choose it. Finished takes are never touched. If the phone drops the page, it opens again where you were.
 - Takes are stored in this browser, on this device. Browsers may clear old data (Safari after seven days without a visit), so send the zip when you finish.
 - On an iPhone the microphone is let go while you listen. Otherwise iOS plays quietly through the earpiece. On iOS before 16.4 the silent switch also silences the takes.
 - A Bluetooth headset often sounds like a phone call. The microphone of the phone is usually better.
 
-## Record on a computer
-
-The same steps, with keys: **Space** starts and stops, **Esc** throws the take away, the arrow keys change the block. "Record all in one go" uses Space to step to the next block, with one beat between. A project file can also be dropped on the page.
+On a computer: **Space** starts and stops, and goes to the next part when you record all in one go. **Esc** throws the take away, the arrow keys change the part, **V** changes the view. A project file can be dropped on the page.
 
 ## Make a project file
 
@@ -118,13 +130,15 @@ The WAV files are raw: 48 kHz, mono, 24-bit, with echo cancellation, noise suppr
 | | State |
 |---|---|
 | Chromium, computer and phone size (360 to 430 wide, and on its side) | Tested on Linux by touch and by keys, with a fake microphone: recording without lost samples, picture and sound within one picture of the film, interruptions, sharing, export, import. |
-| WebKit, phone size | Tested on Linux with a tone as the microphone. This is the engine of Safari, not Safari on an iPhone: no real microphone, share sheet or file picker. This build does not play videos above about 1 MB from a page, so it was tested with the demo. |
+| WebKit, phone size | Tested on Linux with a tone as the microphone. This is the engine of Safari, not Safari on an iPhone: no real microphone, share sheet or file picker. Some builds stop films above about 1 MB that come from a `blob:` address. The page notices and gives them the film as a `data:` address. |
 | A real iPhone, a real Android phone, a real Mac | Not tested yet. |
 | Firefox | The page and the storage were tried. Recording was not. |
 
 ## Work on it
 
 No build step and no dependencies in the page. `python3 -m http.server` in this folder, then open `http://localhost:8000`. (Opening `index.html` as a file does not work, because browsers block modules there.)
+
+When you change a file of the page, raise the number after `?v=` everywhere (`index.html`, `app/*.js`), so that no browser mixes old and new files.
 
 Tests: `npm install`, `npx playwright-core install chromium`, `npm test`. They also need `python3`. The WebKit test runs only with `WEBKIT=default` after `npx playwright-core install webkit`. `SITE=https://zdavison.github.io/voicebooth/ npm test` runs the tests against the live page. `python3 tools/make_demo.py` makes the demo again.
 
