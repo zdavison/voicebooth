@@ -27,7 +27,7 @@ test('Firefox: open, record, listen, reload, views, save, import', { timeout: 90
   await page.waitForFunction(() => document.getElementById('video').readyState >= 2);
   for (let i = 0; i < 3; i++) {
     await page.keyboard.press('Space'); await recording(page); await page.waitForTimeout(900);
-    for (let k = 0; k < 3; k++) { await page.click('#look'); await page.waitForTimeout(300); }
+    for (let k = 0; k < 3; k++) { await page.keyboard.press('v'); await page.waitForTimeout(300); }
     assert.ok(await page.evaluate(() => document.getElementById('video').currentTime - (window.last || 0)) > 0.8, 'the film runs');
     await page.evaluate(() => { window.last = document.getElementById('video').currentTime; });
     await page.keyboard.press('Space'); await idle(page);

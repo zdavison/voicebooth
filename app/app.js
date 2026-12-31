@@ -1,9 +1,14 @@
-import { readZip, writeZip } from './zip.js?v=7';
-import { RATE, encodeWav, decodeWav, analyse, join } from './sound.js?v=7';
-import { tidy, roughBlocks, reword, phraseList, keyOf } from './text.js?v=7';
-import * as store from './store.js?v=7';
-import { Mic, IOS, PHONE, APPLE, soundFor } from './mic.js?v=7';
-import { Player, seek } from './player.js?v=7';
+import { readZip, writeZip } from './zip.js?v=9';
+import { RATE, encodeWav, decodeWav, analyse, join } from './sound.js?v=9';
+import { tidy, roughBlocks, reword, phraseList, keyOf } from './text.js?v=9';
+import { align } from './align.js?v=9';
+import { match } from './match.js?v=9';
+import { whole, without, render, ties, toTake, toFilm, put, move, split, snap, takeAt, same, gapsOf, History } from './comp.js?v=9';
+import { Wave } from './wave.js?v=9';
+import { Tracks } from './tracks.js?v=9';
+import * as store from './store.js?v=9';
+import { Mic, IOS, PHONE, APPLE, soundFor } from './mic.js?v=9';
+import { Player, seek } from './player.js?v=9';
 
 const $ = id => document.getElementById(id);
 const LEAD = 0.5;          // seconds of film before the first word of a block
@@ -20,15 +25,24 @@ let asked = false;         // the browser was asked to keep the takes
 let warning = '';          // what the browser says about keeping takes, shown once after a take
 let tip = '';              // about the microphone, shown after a take
 let armed = false;         // the user has turned the microphone on; it may sleep between takes
+let selection = null;      // {from, to}: film time inside the current part
+let head = 0;              // where the playhead stands, in film time
+let hearing = false;       // the guide voice is heard instead of the result
+let comping = false;       // phone: the screen with all takes is open
+let filmView = false, snapping = true;
+let guideWave = null, live = null, spans = [], drawn = '';
+let history_ = new History();
 const LONGEST = 300;       // seconds; a forgotten recording stops here
 const TIP = 'Your takes are only on this device. Send them when you finish.';
 
 const node = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const secs = s => s.toFixed(1) + ' s';
 const block = () => project.blocks[current];
-const done = b => !!chosen(b);
+const done = b => !!(chosen(b) || mixed(b));
 const soundOf = async t => t.wav ?? await store.get('sounds', t.id);
 const chosen = b => b.takes.find(t => t.id === b.chosen) || null;
+/** A result made from more than one take. Null: the chosen take is heard whole. */
+const mixed = b => b.comp && b.comp.takes.length > 1 ? b.comp : null;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 /** The words and times that belong to a take. */
 const wordsOf = (b, take) => take ? reword(b.first, take.text) : b.now;
@@ -58,7 +72,7 @@ async function loadProject(file, job = {}) {
   const blocks = p.blocks.map(b => {
     const n = seen[b.text] = (seen[b.text] || 0) + 1;
     const first = { hint: '', say: [], breaths: [], stress: [], ...b };
-    return { key: keyOf(b.text) + (n > 1 ? '-' + n : ''), first, now: first, takes: [], chosen: null, byHand: false };
+    return { key: keyOf(b.text) + (n > 1 ? '-' + n : ''), first, now: first, takes: [], chosen: null, comp: null, byHand: false };
   });
   const next = { ...p, blocks, old: [], file };
   let keep = !job.unsaved;
@@ -70,6 +84,7 @@ async function loadProject(file, job = {}) {
       if (s?.text) b.now = reword(b.first, s.text);
       b.chosen = b.takes.some(t => t.id === s?.chosen) ? s.chosen : b.takes.findLast(t => !t.cut)?.id ?? null;
       b.byHand = !!s?.byHand;
+      b.comp = without(s?.comp, id => b.takes.some(t => t.id === id), b.chosen);
     }
     speed = saved?.speed || 1;
   } catch (e) { if (e instanceof store.Blocked) throw e; keep = false; }
@@ -79,10 +94,13 @@ async function loadProject(file, job = {}) {
   const link = URL.createObjectURL(clipBlob);
   if (url) URL.revokeObjectURL(url);
   url = link;
-  guideTrack = null;
+  guideTrack = guideWave = null;
+  selection = null; hearing = comping = filmView = false; history_ = new History(); cache.clear();
+  for (const b of blocks) for (const t of b.takes) if (t.wave) t.wave = Object.assign(new Wave(0), t.wave);
   project = next;
   project.videoBlob = clipBlob;
   body.dataset.view = 'booth';
+  $('title').textContent = p.title;
   document.title = p.title + ' | voicebooth';
   current = Math.max(0, blocks.findIndex(b => !done(b)));
   if (!history.state?.booth) history.pushState({ booth: true }, '');
@@ -94,6 +112,7 @@ async function loadProject(file, job = {}) {
   video.src = link;
   video.load();
   if (saving) store.putProject({ id: p.id, title: p.title, file, opened: Date.now() }).catch(() => { if (project === next) storageFailed(); });
+  setTimeout(() => prepare(next), 300);
 }
 
 /**
@@ -183,7 +202,7 @@ async function saveState() {
   if (!saving) return;
   try {
     await store.put('state', { id: project.id, speed, blocks: Object.fromEntries(project.blocks.map(b =>
-      [b.key, { text: b.now === b.first ? null : b.now.text, chosen: b.chosen, byHand: b.byHand }])) });
+      [b.key, { text: b.now === b.first ? null : b.now.text, chosen: b.chosen, comp: b.comp || undefined, byHand: b.byHand }])) });
   } catch { storageFailed(); }
 }
 function storageFailed() { saving = false; say('The browser could not store this. Send your takes before you close the page.'); }
@@ -195,189 +214,446 @@ function setState(s) {
   if (s === 'idle' || s === 'busy') delete body.dataset.stage; else body.dataset.stage = '';
   $('level').textContent = s === 'count' && project.blocks.every(b => !b.takes.length) ? 'Follow the marked word' : '';
   buttons();
+  if (project && mode() !== drawn) { place(); redraw(); }
 }
 function say(text, ...extra) {
   $('message').replaceChildren(text, ...extra);
   $('message').hidden = !text;
   place();
 }
-const icon = name => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', '#i-' + name); s.append(u); s.setAttribute('aria-hidden', 'true'); return s; };
 /** The take that Play plays: the one in the film, else the newest. */
 const best = b => chosen(b) || b.takes.at(-1);
 /** The next part without a take, or -1. */
 const open_ = () => { const after = project.blocks.findIndex((b, i) => i > current && !done(b)); return after < 0 ? project.blocks.findIndex(b => !done(b)) : after; };
 
+/** An icon of index.html, a word, or both. */
+function dress(e, icon, word = '') {
+  const kids = [];
+  if (icon) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', '#i-' + icon); s.setAttribute('aria-hidden', 'true'); s.append(u); kids.push(s); }
+  e.replaceChildren(...kids, ...(word ? [word] : []));
+  return e;
+}
 function buttons() {
   body.dataset.mic = mic.on || armed ? 'on' : 'off';
   body.dataset.asleep = String(armed && !mic.on);
   if (!project) return;
-  const idle = state === 'idle', b = block(), more = session?.all && current + 1 < project.blocks.length;
+  const on = wide.matches, idle = state === 'idle', b = block(), more = session?.all && current + 1 < project.blocks.length, n = b.takes.length, film = state === 'film';
+  const running = player.playing && !player.paused || session?.starting;
   const [does, name] = state === 'rec' ? ['stop', 'Stop'] : state === 'count' ? ['halt', 'Cancel'] : state === 'take' || state === 'guide' ? ['halt', 'Stop']
-    : state === 'film' ? (player.playing && !player.paused || session?.starting ? ['pause', 'Pause'] : ['play', 'Play']) : ['record', b.takes.length ? 'Record again' : 'Record'];
+    : film ? (running ? ['pause', 'Pause'] : ['play', 'Play']) : ['record', n ? 'Record again' : 'Record'];
   const main = $('record');
   main.dataset.does = does;
   main.setAttribute('aria-label', name);
-  main.lastElementChild.firstElementChild.setAttribute('href', '#i-' + does);
+  main.querySelector('use').setAttribute('href', '#i-' + (does === 'halt' ? 'stop' : does));
+  main.title = name + (on ? does === 'halt' ? ' (Esc)' : ' (Space)' : '');
+  if (state !== 'count') $('recordText').textContent = '';
   main.disabled = state === 'busy';
-  const put = (e, text) => { e.hidden = !text; e.textContent = text; };
-  put($('listen'), state === 'film' ? 'Close' : !idle ? '' : b.takes.length ? 'Play' : project.guide ? 'Example' : '');
-  put($('next'), state === 'film' ? 'Send' : state === 'rec' && more ? 'Next' : !idle || !done(b) ? '' : project.blocks.every(done) ? 'Finish' : 'Next');
-  for (const e of ['leave', 'parts', 'more', 'notes', 'takesOpen']) $(e).disabled = !(idle || (e === 'parts' && state === 'film'));
-  $('takesOpen').hidden = !b.takes.length;
+  /** what: '' or [icon, name, key, word]. A word instead of the icon where a mistake would hurt or no icon is known. */
+  const put = (e, what, off = false) => { e.hidden = !what; e.disabled = off; if (!what) return; const [icon, name, key, word] = what; dress(e, icon, word || ''); e.setAttribute('aria-label', name); e.title = on && key ? `${name} (${key})` : name; };
+  const taking = state === 'rec' || state === 'count';
+  put($('listen'), film ? ['close', 'Close', 'Esc'] : taking && on ? (state === 'count' ? ['close', 'Cancel', 'Esc'] : ['', 'Discard', 'Esc', 'Discard']) : on || (idle && (n || project.guide)) ? (n || !project.guide ? ['play', 'Play', 'P'] : ['', 'Example', 'P', 'Example']) : '', on && !film && !taking && !(idle && (n || project.guide)));
+  const last = project.blocks.every(done);
+  const send = [canShare() ? 'share' : 'save', sendWord(), 'S'], next = ['next', 'Next part', state === 'rec' ? 'Space' : 'Down'];
+  put($('next'), film ? send : state === 'rec' && more ? next : idle && done(b) ? (last ? ['', 'Finish', '', 'Finish'] : next) : on ? next : '', on && !film && !(state === 'rec' && more) && !(idle && (done(b) || current + 1 < project.blocks.length)));
+  for (const e of ['leave', 'parts', 'more', 'notes', 'toRecord', 'editOpen', 'filmTop', 'exportTop']) $(e).disabled = !(idle || (e === 'parts' && film));
+  const some = project.blocks.some(b => b.takes.length);
+  if (!some) $('filmTop').disabled = $('exportTop').disabled = true;
+  dress($('exportTop'), send[0]); $('exportTop').title = send[1]; $('exportTop').setAttribute('aria-label', send[1]);
+  $('toTakes').disabled = !n || !(idle || state === 'take');
+  $('toTakes').textContent = n ? n === 1 ? '1 take' : n + ' takes' : 'Takes';
+  $('toTakes').setAttribute('aria-pressed', comping); $('toRecord').setAttribute('aria-pressed', !comping);
+  const edit = idle || state === 'take';
+  $('undo').disabled = !edit || !history_.past.length; $('redo').disabled = !edit || !history_.next.length;
+  $('cutHere').disabled = !edit || !decision(b);
+  $('snap').setAttribute('aria-pressed', snapping);
+  $('fitFilm').setAttribute('aria-pressed', filmView); $('fitPart').setAttribute('aria-pressed', !filmView);
+  for (const id of ['zoomIn', 'zoomOut', 'fitPart', 'fitFilm']) $(id).disabled = taking;
+  document.querySelectorAll('#looks button').forEach(e => e.setAttribute('aria-pressed', e.dataset.look === look));
 }
 
 /* ---------- The three views ---------- */
 
-const LOOKS = { film: ['video', 'Video'], both: ['both', 'Video and text'], text: ['text', 'Text'] }, ORDER = ['text', 'both', 'film'];
+const LOOKS = { film: 'Video', both: 'Both', text: 'Text' }, ORDER = ['text', 'both', 'film'];
 const remember = (key, value) => { try { if (value === undefined) return localStorage[key]; localStorage[key] = value; } catch {} };
 let look = LOOKS[remember('voiceboothLook')] ? remember('voiceboothLook') : 'text';
-let named;
 function setLook(next) {
   look = next;
   remember('voiceboothLook', next);
-  $('lookName').textContent = LOOKS[next][1];
-  $('lookName').classList.add('on');
-  clearTimeout(named);
-  named = setTimeout(() => $('lookName').classList.remove('on'), 1500);
+  place(); redraw(); buttons();
+}
+/** Enough room for everything at once: then the boxes of the phone become columns. */
+const wide = matchMedia('(min-width: 1000px) and (min-height: 560px)');
+function arrange() {
+  const on = wide.matches, put = (id, to, before) => $(to).insertBefore($(id), before ? $(before) : null);
+  body.classList.toggle('wide', on);
+  document.querySelectorAll('dialog[open]').forEach(d => { if (['takesBox', 'notesBox', 'menu'].includes(d.id)) d.close(); });
+  if (on) { put('looks', 'head', 'acts'); put('tools', 'head', 'looks'); put('live', 'fields'); put('plan', 'fields'); put('line', 'fields'); put('noteText', 'side', 'sideParts'); comping = false; }
+  else { put('live', 'head', 'tools'); put('plan', 'head', 'tools'); put('line', 'foot', 'keys'); put('noteText', 'notesBox'); filmView = false; }
+  for (const id of ['foot', 'side', 'head', 'strip', 'tracks']) $(id).style.cssText = '';
+  if (!project) return;
+  show(true);
   place();
 }
-/** Puts the film and the text on the screen. Only sizes change, so this is safe while recording. */
+const box_ = (e, x, y, w, h) => Object.assign(e.style, { left: x + 'px', top: y + 'px', width: w === null ? '' : w + 'px', height: h === null ? '' : h + 'px' });
+/** A computer: film and buttons at the left, all parts as a column, then script and tracks. */
+function placeWide() {
+  const W = booth.clientWidth, H = booth.clientHeight, ratio = video.videoWidth / video.videoHeight || 0.5625, top = 47, pad = 14;
+  const foot = $('foot').offsetHeight, side = $('side'), up = ratio < 1.1;
+  box_($('head'), 0, 0, W, 46);
+  const tall = up ? Math.max(326, Math.min(W * 0.34, (H - 260) * ratio)) : 0, noted = !$('noteText').dataset.empty;
+  $('sideParts').hidden = true;
+  side.hidden = !noted;
+  side.className = ''; box_(side, 0, 0, up ? 326 : W * 0.4, null);
+  const under = !noted ? 0 : up ? (H >= 820 ? Math.min(180, side.offsetHeight + 12) : 0) : Math.min(120, side.offsetHeight + 12), room = H - top - pad - 12 - foot - pad - under;
+  const wide_ = up ? Math.max(326, Math.min(W * 0.34, room * ratio)) : Math.min(W * 0.46, room * ratio);
+  const w = Math.min(wide_, room * ratio), h = w / ratio;
+  box_($('picture'), pad + (wide_ - w) / 2, top + pad, w, h);
+  $('picture').className = '';
+  box_($('foot'), pad, top + pad + h + 12, wide_, null);
+  $('foot').style.bottom = 'auto';
+  const x = pad + wide_ + pad;
+  box_($('strip'), x, top + pad, 30, H - top - pad * 2);
+  const left = x + 30 + pad;
+  side.className = under ? '' : 'row';
+  let y = top + pad;
+  const below = H - (y + h + 12 + foot + 12) - 6;
+  if (!up && below > 150) { side.hidden = $('sideParts').hidden = false; drawParts('sideParts'); }        // beside a wide film there is room for all parts
+  if (under || !$('sideParts').hidden) { side.className = ''; box_(side, pad, H - below - 6, wide_, below); }
+  else if (noted) { box_(side, left, y - 4, W - left - pad, null); const tall = Math.min(48, side.offsetHeight); side.style.height = tall + 'px'; y += tall + 2; }
+  $('tracks').classList.remove('flow');
+  box_($('tracks'), left, y, W - left - pad, H - y - pad);
+  $('laneHead').style.height = '';
+}
+/** Puts film and tracks on the screen. Only sizes change, so this is safe while recording. */
 function place() {
   if (!project || body.dataset.view !== 'booth') return;
-  booth.dataset.look = look;
-  $('look').setAttribute('aria-label', `View: ${LOOKS[look][1]}`);
-  $('look').title = LOOKS[look][1];
-  $('look').querySelector('use').setAttribute('href', '#i-' + LOOKS[look][0]);
-  const all = booth.getBoundingClientRect(), safe = $('safe').getBoundingClientRect(), foot = $('foot').getBoundingClientRect(), text = $('text');
+  const edit = mode() === 'edit', on = wide.matches, tracks_ = $('tracks');
+  body.classList.toggle('comp', !on && edit);
+  booth.dataset.look = on ? 'wide' : edit ? 'text' : look;
+  tracks_.dataset.mode = edit ? 'edit' : 'read';
+  if (on) { placeWide(); return tracks.layout(); }
+  // Upright, views and tools are at the thumb; on its side there is room for them above.
+  const lying = innerHeight <= 500 && innerWidth > innerHeight, home = $(lying ? 'head' : 'line');
+  if ($('looks').parentNode !== home) home.append($('looks'), $('tools'));
+  const all = booth.getBoundingClientRect(), safe = $('safe').getBoundingClientRect(), foot = $('foot').getBoundingClientRect();
   const ratio = video.videoWidth / video.videoHeight || 0.5625, side = foot.top < 1, W = side ? foot.left : all.width, H = all.height;
-  const put = (e, x, y, w, h) => Object.assign(e.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
-  const low = side ? H - 44 - $('message').offsetHeight : foot.top, left = safe.left, roomy = W - left > 480;
-  text.className = '';
-  let headW = (side ? W : all.width - safe.left - (all.right - safe.right)), box;
-  if (look === 'text') {
-    const small = ratio < 1 ? Math.min(200, Math.max(64, W * 0.17)) : Math.min(320, Math.max(112, W * 0.3)), tall = Math.min(small / ratio, H * 0.36), wide = tall * ratio;
-    const x = (side ? W : safe.right) - wide - 12, y = safe.top + 12;
-    put($('picture'), x, y, wide, tall);
-    $('picture').className = 'fill';
-    headW = x - left;
-    const top = roomy ? y + 58 : y + Math.max(tall, 54) + 8;
-    box = [left, top, (roomy ? x : side ? W : all.width) - left, low - top];
+  const low = side ? H - 8 : foot.top - 4, left = safe.left + 10, right = (side ? W : safe.right) - 10, y = safe.top + 8;
+  let headW = right - left, flow = false, box;
+  const small = (across, tall) => { const h = Math.min(across / ratio, tall), w = h * ratio; box_($('picture'), right - w, y + 2, w, h); $('picture').className = 'fill'; headW = right - w - 8 - left; return y + 2 + h; };
+  if (edit) {
+    const end = small(ratio < 1 ? 52 : 104, 96);
+    box_($('head'), left, y, headW, null);
+    const top = Math.max(end, y + $('head').offsetHeight) + 4;
+    box = [left, top, right - left, low - top];
+  } else if (look === 'text') {
+    const end = small(ratio < 1 ? Math.min(200, Math.max(58, W * 0.16)) : Math.min(260, Math.max(96, W * 0.24)), H * 0.3);
+    const roomy = right - left > 480, top = roomy ? y + 56 : Math.max(end, y + 50) + 8;
+    box = [left, top, (roomy ? headW : right - left), low - top];
   } else {
     // The whole film is shown. Up to 8 percent is cut at two edges if it then fills the screen.
     const full = side ? all.width : W, fill = Math.abs(ratio / (full / H) - 1) < 0.08, w = Math.min(full, H * ratio), h = w / ratio;
-    const beside = Math.min(720, W - left - w - 24), under = low - (safe.top + 62) - h;
-    let x = (full - w) / 2, y = (H - h) / 2;
+    const beside = right - left - w - 16, under = low - (y + 54) - h;
+    let x = (full - w) / 2, top = (H - h) / 2;
     if (look === 'both') {
-      if (beside >= 260) { x = Math.max(left, (W - w - beside - 24) / 2); box = [x + w + 24, safe.top + 64, beside, low - safe.top - 72]; }
-      else if (under >= 170) { y = safe.top + 62; box = [left, y + h + 8, all.width - left * 2, under - 8]; }
+      flow = true;
+      if (beside >= 260) { x = Math.max(0, right - w); box = [left, y + 54, right - left - w - 16, low - y - 58]; }
+      else if (under >= 170) { top = y + 54; box = [0, top + h + 4, W, under - 4]; }
       else {
         // Over the film. Captions in a film are mostly low, so the text is high unless the user moves it.
-        const size = overSize(), tall = Math.round(size * 1.28) * (H > 600 ? 4 : 3) + 26;
-        text.className = 'over';
-        box = [0, $('low').checked ? low - tall : safe.top + 62, W, tall];
+        const tall = Math.round(overSize() * 1.22 * (H > 600 ? 4 : 3) + 8);
+        tracks_.dataset.over = '1';
+        box = [0, $('low').checked ? low - tall : y + 54, W, tall];
       }
     }
-    if (fill) put($('picture'), 0, 0, full, H); else put($('picture'), x, y, w, h);
+    if (fill) box_($('picture'), 0, 0, full, H); else box_($('picture'), x, top, w, h);
     $('picture').className = fill ? 'fill' : '';
   }
-  put($('head'), left, safe.top, headW, 54);
-  $('head').style.height = '';
-  if (box) { put(text, ...box); fit(); }
+  if (!edit) box_($('head'), left, y, headW, null);
+  tracks_.classList.toggle('flow', flow);
+  if (!flow || !box) delete tracks_.dataset.over;
+  if (box) box_(tracks_, ...box);
+  tracks.layout();
+  if (flow) fit();
   spans.mark = '';
 }
 const overSize = () => Math.round(Math.min(40, Math.max(28, innerWidth * 0.076)));
-
-let spans = [];
-function drawText(b) {
-  const phrases = phraseList(b), list = [];
-  spans = b.words.map(([, , w], i) => node('span', { textContent: w, className: b.stress.includes(i) ? 'stress' : '' }));
-  spans.forEach((s, i) => { s.classList.toggle('pause', b.breaths.includes(i + 1)); list.push(s, ' '); });
-  $('text').replaceChildren(...list);
-  spans.phrases = phrases;
-  fit();
-}
-/** The largest type at which the part fits. It never gets too small to read: a long part scrolls instead. */
+/** Words over or beside the film: the largest type at which they fit; a long part scrolls. */
 function fit() {
-  const box = $('text'), over = box.classList.contains('over');
-  const least = 30, fits = () => box.scrollHeight <= box.clientHeight + 1 && box.scrollWidth <= box.clientWidth + 1;
-  let lo = over ? overSize() : least, hi = over ? lo : Math.min(72, Math.max(52, box.clientWidth / 14));
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2);
-    box.style.fontSize = mid + 'px';
-    if (fits()) lo = mid; else hi = mid - 1;
-  }
-  box.style.fontSize = lo + 'px';
-  box.classList.toggle('long', !fits());
-  box.scrollTop = 0;
+  const roll = $('roll'), over = !!$('tracks').dataset.over, text = $('text');
+  let lo = over ? overSize() : 28, hi = over ? lo : 60;
+  while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); text.style.fontSize = mid + 'px'; if (roll.scrollHeight <= roll.clientHeight + 1 && text.scrollWidth <= text.clientWidth + 1) lo = mid; else hi = mid - 1; }
+  text.style.fontSize = lo + 'px';
+  roll.scrollTop = 0;
 }
+
+/* ---------- What the tracks show ---------- */
+
+/** edit: all takes. rec: large words and the live wave. read: the same without recording. */
+const mode = () => state === 'rec' || state === 'count' ? 'rec' : wide.matches || comping ? 'edit' : 'read';
+/** Which take is heard where. Null without a take. */
+const decision = b => mixed(b) || (chosen(b) ? whole(b.chosen) : null);
+const brief = (b, t) => t.cut ? 'cut off' : /loud/.test(t.problem) ? 'too loud' : /quiet/.test(t.problem) ? 'too quiet' : /No voice/.test(t.problem) ? 'no voice' : t.problem ? 'sound lost' : t.text !== b.now.text ? 'other text' : '';
+function partModel(i, tiled) {
+  const b = project.blocks[i], next = project.blocks[i + 1], c = decision(b), r = b.result?.key === JSON.stringify(c) ? b.result.value : null, only = c?.takes.length === 1 && chosen(b);
+  return { i, from: tiled && !i ? 0 : clip(i)[0], to: next ? (tiled ? clip(i + 1)[0] : clip(i)[1]) : project.length, film: b.now.words, phrases: phraseList(b.now), stress: b.now.stress, breaths: b.now.breaths, comp: c,
+    length: r ? secs(r.speech[1] - r.speech[0]) : only ? secs(only.spoken) : '',
+    takes: b.takes.map(t => ({ id: t.id, number: t.number, wave: t.wave, points: t.times && (t.points ??= ties(wordsOf(b, t).words, t.times)), speech: t.speech, cut: t.cut, note: brief(b, t), length: secs(t.spoken) })).reverse() };
+}
+function redraw() {
+  if (!project || body.dataset.view !== 'booth') return;
+  const m = mode(), all = filmView && m === 'edit' && wide.matches, b = block();
+  drawn = m;
+  spans = tracks.write({ mode: m, wide: wide.matches, current, selection, hearing, snap: snapping, guide: guideWave, live, next: nextNumber(b),
+    parts: all ? project.blocks.map((_, i) => partModel(i, true)) : [partModel(current)] });
+  spans.phrases = phraseList(b.now);
+  tracks.head = head;
+  tracks.layout();
+  marks();
+  if ($('tracks').classList.contains('flow')) fit();
+}
+/** The chosen phrases and the colour of the take of each. */
+function marks() {
+  if (tracks.model.mode !== 'edit') return;
+  const parts = new Map(tracks.model.parts.map(p => [p.i, p]));
+  for (const row of tracks.rows) {
+    const p = parts.get(row.block), ph = p.phrases[row.k], t = p.comp && p.takes.find(t => t.id === takeAt(p.comp, (ph.start + ph.end) / 2)), mid = (ph.start + ph.end) / 2;
+    row.className = 'phrase' + (t ? ' t' + ((t.number - 1) % 5 + 1) : '');
+    // Where a take ends inside the phrase: the colour of the bar changes there, and a line stands before the word.
+    row.querySelectorAll('.new').forEach(e => { e.className = e.className.replace(/ new t\d/, ''); });
+    const cuts = p.comp?.cuts.filter(c => c > row.start + 0.02 && c < (p.phrases[row.k + 1]?.edge ?? p.to)) || [];
+    row.style.removeProperty('--bar');
+    if (cuts.length) {
+      const name = c => { const x = p.takes.find(t => t.id === takeAt(p.comp, c)); return x ? (x.number - 1) % 5 + 1 : 1; }, y = c => tracks.y(c) - tracks.y(row.start) + 'px', stops = [`var(--t${name(row.start + 0.01)}) 0 ${y(cuts[0])}`];
+      cuts.forEach((c, i) => {
+        stops.push(`var(--t${name(c + 0.001)}) ${y(c)} ${cuts[i + 1] ? y(cuts[i + 1]) : '100%'}`);
+        const n = p.film.slice(ph.from, ph.to).findIndex(w => (w[0] + w[1]) / 2 > c), word = row.querySelectorAll('span')[n];
+        if (word) word.className += ' new t' + name(c + 0.001);
+      });
+      row.style.setProperty('--bar', `linear-gradient(${stops.join()})`);
+    }
+    row.setAttribute('aria-pressed', !!selection && row.block === current && mid > selection.from && mid < selection.to);
+  }
+}
+/** Shown until somebody has chosen between takes once. */
+function teach() {
+  if (mode() !== 'edit' || block().takes.length < 2 || !$('message').hidden) return;
+  try { if (localStorage.voiceboothKnows) return; } catch {}
+  say(wide.matches ? 'Click a take to use it. Click a phrase first to use it only there. Drag over a wave for some words.' : 'Tap a take to use it. Tap a phrase first to use it only there. Hold a wave, then move, for some words.');
+}
+const nextNumber = b => Math.max(0, ...b.takes.map(t => t.number)) + 1;
+
+/** Waves and word times of the takes are worked out once and kept with the take. The part on screen comes first. */
+let preparing = null;
+async function prepare(p) {
+  if (preparing) { preparing.again = true; return; }
+  const me = preparing = {};
+  try {
+    if (p === project && p.guide && !guideWave) { const g = await guideSamples(); if (p === project && g) { guideWave = Wave.of(g); redraw(); } }
+    const order = [current, ...p.blocks.keys()];
+    for (const i of order) for (const t of [...p.blocks[i].takes]) {
+      if (p !== project) return;
+      if (t.wave && t.times) continue;
+      while (state === 'rec' || state === 'count') await wait(300);        // never beside a recording
+      try { const x = await samplesOf(t); t.wave ??= Wave.of(x); await heard(p.blocks[i], t); } catch { continue; }
+      if (p !== project) return;
+      if (p.blocks[i].takes.includes(t)) await saveTake(t);
+      if (i === current || filmView) redraw();
+      await wait(0);
+    }
+  } finally { preparing = null; if (me.again && project) prepare(project); }
+}
+const cache = new Map();                                   // samples of the takes of the part on screen
+async function samplesOf(t) {
+  if (!cache.has(t.id)) { const x = decodeWav(await soundOf(t)); if (!block().takes.includes(t)) return x; cache.set(t.id, x); }
+  return cache.get(t.id);
+}
+
+/* ---------- Decisions ---------- */
+
+const snapshot = () => project.blocks.map(b => ({ comp: b.comp, chosen: b.chosen, byHand: b.byHand }));
+function decide(i, c, kind = '') {
+  const b = project.blocks[i], before = snapshot();
+  if (same(decision(b), c)) return;
+  if (!(kind && history_.kind === kind)) history_.add(before);             // going through the takes is one step for Undo
+  history_.kind = kind;
+  remember('voiceboothKnows', '1');
+  take_(b, c);
+  after();
+}
+function take_(b, c) { if (c.takes.length === 1) { b.chosen = c.takes[0]; b.comp = null; } else b.comp = c; b.byHand = true; }
+function after() { saveState(); say(''); redraw(); buttons(); drawStrip(); drawTakes(); hear_(); }
+function travel(way) {
+  if (state !== 'idle' && state !== 'take') return;
+  const now = snapshot(), to = history_[way](now);
+  if (to === now) return;
+  history_.kind = '';
+  let part = -1;
+  project.blocks.forEach((b, i) => {
+    const old = to[i];
+    if (same([old.comp, old.chosen], [b.comp, b.chosen])) return;
+    const there = id => b.takes.some(t => t.id === id);
+    b.chosen = there(old.chosen) ? old.chosen : b.chosen; b.byHand = old.byHand; b.comp = without(old.comp, there, b.chosen); part = i;
+  });
+  if (part >= 0 && part !== current) go(part);
+  selection = null;
+  after();
+}
+const near = i => { if (state === 'film' || i !== current && state !== 'idle') halt(); if (i !== current) go(i); };
+const tracks = new Tracks($('tracks'), {
+  free: () => state === 'idle' || state === 'take' || state === 'film',
+  /** One take for the chosen stretch, or for the whole part. */
+  use(i, id) {
+    near(i);
+    const b = block(), was = mixed(b), t = b.takes.find(t => t.id === id);
+    hearing = false;
+    decide(i, selection && decision(b) ? put(decision(b), selection.from, selection.to, id) : whole(id), selection ? '' : 'whole' + i);
+    if (was && !mixed(b) && !selection) say(`Take ${t.number} for the whole part.`, node('button', { textContent: 'Undo', onclick: () => travel('undo') }));
+    redraw();
+    tracks.reveal(b.takes.length - 1 - b.takes.indexOf(t));
+  },
+  put(i, from, to, id) { near(i); selection = null; hearing = false; decide(i, put(decision(block()) || whole(id), from, to, id)); redraw(); },
+  cut(i, k, t, done) {
+    near(i);
+    const b = block();
+    this.old ??= { before: snapshot(), comp: b.comp };
+    if (!done) { b.comp = move(this.old.comp, k, t ?? NaN); const p = tracks.model.parts.find(p => p.i === i); p.comp = b.comp; marks(); return tracks.paint(); }
+    const { before, comp } = this.old;
+    this.old = null;
+    if (same(comp, b.comp)) return;
+    history_.add(before); history_.kind = '';
+    selection = null;
+    after();
+  },
+  select(i, from, to) { near(i); const off = selection && selection.from === from && selection.to === to; selection = off ? null : { from, to }; mark(); if (!off) jump(from === -Infinity ? block().now.words[0][0] - 0.05 : from); },
+  phrase(i, k) {
+    near(i);
+    const w = block().now.words, g = gapsOf(w), p = phraseList(block().now)[k];
+    this.select(i, p.from ? g[p.from - 1] : -Infinity, p.to < w.length ? g[p.to - 1] : Infinity);
+  },
+  play(i, id) { near(i); const b = block(); playTake(b, b.takes.find(t => t.id === id)); },
+  guide() { if (state === 'film') halt(); hearing = !hearing; mark(); hear_(); },
+  seek(t, done) {
+    if (state === 'film') { if (done) playFilm(reelTime(t)); return; }
+    if (!done) { head = t; if (state === 'idle' && !video.seeking) video.currentTime = Math.min(t, project.length - 0.05); return; }
+    const i = Math.max(0, project.blocks.findLastIndex((_, i) => t >= clip(i)[0]));
+    if (i !== current) { if (state !== 'idle') halt(); current = i; selection = null; head = t; show(true); }
+    jump(t);
+  },
+});
+function mark() { Object.assign(tracks.model, { selection, hearing }); marks(); tracks.heads(); tracks.paint(); }
+/** The playhead goes to a moment of the film; if a take is playing, it plays on from there. */
+function jump(t) {
+  head = t;
+  tracks.moveHead(t); tracks.show(t);
+  if (state === 'idle') { seek(video, Math.min(t, project.length - 0.05)); highlight(block().now, -1); } else if (state === 'take' && session?.go) session.go(t);
+}
+function cutHere() { const b = block(), c = decision(b); if (!c || (state !== 'idle' && state !== 'take')) return; const at = snapping ? snap(b.now.words, head) : head; selection = null; decide(current, split(c, at)); if (Number.isFinite(at)) say(`Split. ${wide.matches ? 'Click' : 'Tap'} a piece of the result, then another take.`); }
+/** The next take to the left or right. */
+function step(by) {
+  const b = block(), list = [...b.takes].reverse(), c = decision(b), now = c && list.findIndex(t => t.id === takeAt(c, selection ? Math.max(selection.from, b.now.words[0][0]) + 0.001 : head));
+  const t = list[Math.max(0, Math.min(list.length - 1, (now ?? -1) + by))];
+  if (t) tracks.act.use(current, t.id);
+}
+
 function highlight(b, t) {
   let w = -1;
   for (let i = 0; i < b.words.length && b.words[i][0] <= t; i++) w = i;
-  const p = spans.phrases, k = Math.max(0, p.findLastIndex(x => w >= x.from));
-  const over = t > b.words.at(-1)[1] + 0.25;
-  // In a pause the coming phrase already stands out, so the voice can start on time.
-  const cur = w >= 0 && p[k + 1] && t > p[k].end + 0.05 && w === p[k].to - 1 ? k + 1 : k;
-  const mark = `${w}|${cur}|${over}`;
+  const over = t > b.words.at(-1)[1] + 0.25, mark = w + '|' + over;
   if (spans.mark === mark) return;
   spans.mark = mark;
-  spans.forEach((s, i) => {
-    s.classList.toggle('past', i < p[cur].from || (cur === k && i < w));
-    s.classList.toggle('now', i >= p[cur].from && i < p[cur].to);
-    s.classList.toggle('next', !!p[cur + 1] && i >= p[cur + 1].from && i < p[cur + 1].to);
-    s.classList.toggle('word', i === w && !over && cur === k);
-  });
-  const el = spans[p[cur].from], box = $('text');
-  if (box.classList.contains('long')) box.scrollTo({ top: el.offsetTop - (box.classList.contains('over') ? -2 : box.clientHeight / 4), behavior: 'smooth' });
+  spans.forEach((s, i) => { s.classList.toggle('past', i < w || (over && i === w)); s.classList.toggle('word', i === w && !over); });
+  const roll = $('roll');
+  if (w >= 0 && $('tracks').classList.contains('flow') && roll.scrollHeight > roll.clientHeight + 2) {
+    const e = spans[w], line = e.offsetHeight;
+    roll.scrollTo({ top: Math.max(0, e.offsetTop - line * 1.3), behavior: 'smooth' });
+  }
 }
-function clearMarks() { spans.mark = ''; spans.forEach(s => s.classList.remove('past', 'now', 'next', 'word')); }
+function clearMarks() { spans.mark = ''; spans.forEach(s => s.classList.remove('past', 'word')); }
 
 function timer(used, target) {
-  $('clock').textContent = `${used.toFixed(1)} / ${target.toFixed(1)} s`;
+  $('clock').textContent = used.toFixed(1) + ' s';
+  $('planText').textContent = target.toFixed(1) + ' s';
   $('strip').style.setProperty('--done', Math.min(1, used / target));
 }
 function drawStrip() {
-  $('strip').replaceChildren(...project.blocks.map((b, i) => node('span', { className: i === current && state !== 'idle' ? 'here' : done(b) ? 'has' : '' }, node('i'))));
-  $('where').textContent = `${current + 1} / ${project.blocks.length}`;
-  $('parts').setAttribute('aria-label', `Part ${current + 1} of ${project.blocks.length}`);
+  const n = project.blocks.length;
+  $('strip').replaceChildren(...project.blocks.map((b, i) => {
+    const next = project.blocks[i + 1], e = node('button', { className: `${done(b) ? 'has' : ''}${i === current ? ' at' : ''}`, textContent: i + 1, title: b.now.text, tabIndex: wide.matches ? 0 : -1, onclick: () => toPart(i) });
+    e.style.flexGrow = Math.round(((next ? next.first.words[0][0] : project.length) - (i ? b.first.words[0][0] : 0)) * 10);
+    e.setAttribute('aria-label', `Part ${i + 1}${done(b) ? ', recorded' : ''}`);
+    return e;
+  }));
+  $('where').textContent = wide.matches ? `Part ${current + 1} of ${n}` : `${current + 1} / ${n}`;
+  $('parts').setAttribute('aria-label', `Part ${current + 1} of ${n}`);
+}
+const toPart = i => { if (state === 'film') playFilm(Math.max(0, reel.at[i][0] - 0.4)); else go(i); };
+
+/** keep: the playhead stays where it is. */
+function show(keep) {
+  const b = block();
+  for (const id of cache.keys()) if (!b.takes.some(t => t.id === id)) cache.delete(id);
+  if (!keep) head = clip(current)[0];
+  drawStrip();
+  drawNotes();
+  place();
+  redraw();
+  rest();
+  drawTakes();
+  buttons();
+  if (state === 'idle' && !keep) seek(video, clip(current)[0]);
+}
+/** The numbers while nothing runs: how long the result is. */
+function rest() {
+  const b = block(), c = decision(b), r = b.result?.key === JSON.stringify(c) ? b.result.value : null, t = chosen(b);
+  $('liveText').textContent = c ? 'Result' : 'Spoken';
+  timer(r ? r.speech[1] - r.speech[0] : t && !mixed(b) ? t.spoken : 0, planned(b) / speed);
+  if (c && !r) resultOf(b).then(() => { if (project && b === block() && state === 'idle') { rest(); const p = tracks.model.parts.find(p => p.i === current); if (p) p.length = partModel(current).length; tracks.heads(); } }).catch(() => {});
 }
 
-function show() {
-  const b = block(), t = best(b);
-  drawStrip();
-  $('takeText').textContent = !t ? '' : t.cut ? `Take ${t.number}: cut off` : `Take ${t.number}, ${secs(t.spoken)}`;
+function drawNotes() {
+  const b = block();
   const text = b.now.text.toLowerCase(), names = b.first.say.filter(([w]) => text.includes(w.toLowerCase()));
   $('hint').textContent = b.first.hint;
   $('say').replaceChildren(...names.flatMap(([w, how]) => [node('dt', { textContent: w }), node('dd', { textContent: how })]));
   $('marks').hidden = !b.now.stress.length;
   $('notes').hidden = !b.first.hint && !names.length && !b.now.stress.length;
-  drawText(b.now);
-  timer(0, planned(b) / speed);
-  drawTakes();
-  buttons();
-  if (state === 'idle') seek(video, clip(current)[0]);
+  $('noteText').dataset.empty = b.first.hint || names.length ? '' : '1';
+  if (!$('noteText').dataset.empty) delete $('noteText').dataset.empty;
 }
 
 function drawTakes() {
   const b = block();
   $('takes').replaceChildren(...b.takes.map(t => {
-    const used = b.chosen === t.id, old = t.text !== b.now.text, note = [t.problem, old ? 'Other text.' : ''].filter(Boolean).join(' ');
-    const li = node('li', {}, node('button', { className: 'use', onclick: () => { b.chosen = t.id; b.byHand = true; saveState(); show(); } },
-      node('span', { className: 'name' }, `Take ${t.number}, ${secs(t.spoken)}`, ...(note ? [node('small', { textContent: note })] : [])), ...(used ? [icon('check')] : [])),
-      ...(old ? [node('button', { textContent: 'Text is right', onclick: async () => { t.text = b.now.text; await saveTake(t); show(); } })] : []),
-      node('button', { className: 'play', ariaLabel: `Play take ${t.number}`, onclick: () => { $('takesBox').close(); playTake(b, t); } }, icon('play')),
-      node('button', { className: 'delete', ariaLabel: `Delete take ${t.number}`, onclick: () => deleteTake(b, t) }, icon('bin')));
+    const used = !!decision(b)?.takes.includes(t.id), old = t.text !== b.now.text, note = [t.problem, old ? 'Other text.' : ''].filter(Boolean).join(' ');
+    const li = node('li', {}, node('button', { className: 'use', onclick: () => { selection = null; tracks.act.use(current, t.id); } },
+      node('span', { className: 'name' }, `Take ${t.number}, ${secs(t.spoken)}`, ...(note ? [node('small', { textContent: note })] : [])), node('small', { className: 'pick', textContent: used ? 'In the result' : 'Use' })),
+      ...(old ? [node('button', { textContent: 'Text is right', onclick: async () => { t.text = b.now.text; t.times = t.points = b.result = null; await saveTake(t); show(true); prepare(project); } })] : []),
+      dress(node('button', { className: 'play', title: 'Play', ariaLabel: `Play take ${t.number}`, onclick: () => { $('takesBox').close(); playTake(b, t); } }), 'play'),
+      dress(node('button', { className: 'delete', title: 'Delete', ariaLabel: `Delete take ${t.number}`, onclick: () => deleteTake(b, t) }), 'delete'));
     li.dataset.take = t.number;
     li.firstChild.setAttribute('aria-pressed', used);
     return li;
   }).reverse());
 }
 
+function drawParts(list = 'partsList') {
+  $(list).replaceChildren(...project.blocks.map((b, i) => {
+    const n = b.takes.length, e = node('li', {}, node('button', { onclick: () => { $('partsBox').close(); toPart(i); } },
+      node('span', { textContent: i + 1 }), node('span', { className: 'name', textContent: b.now.text }), node('small', { textContent: n ? n === 1 ? '1 take' : n + ' takes' : 'no take' })));
+    e.firstChild.setAttribute('aria-current', i === current);
+    return e;
+  }));
+}
+
 function go(i) {
   if (state === 'guide' || state === 'take') halt();
   if (state !== 'idle' || i < 0 || i >= project.blocks.length) return;
   current = i;
+  selection = null; hearing = false;
+  if (!block().takes.length) comping = false;
   say('');
   show();
+  prepare(project);
 }
 
 /* ---------- Microphone ---------- */
@@ -438,6 +714,8 @@ function meter() {
     peaks = peaks.filter(x => now - x[0] < 2500);
     const stage = state === 'rec' || state === 'count', slow = Math.max(...peaks.map(x => x[1]));
     const db = x => 20 * Math.log10(Math.max(x, 1e-5));
+    const quick = Math.max(0, ...peaks.filter(x => now - x[0] < 120).map(x => x[1]));
+    if (wide.matches) $('meter').querySelector('i').style.transform = `scaleX(${1 - Math.max(0, Math.min(1, (db(quick) + 60) / 60))})`;
     if (state === 'count') return void requestAnimationFrame(meter);
     const text = !stage ? '' : slow > 0.96 ? 'Too loud' : db(slow) > -34 ? '' : db(slow) > -56 ? 'Too quiet' : 'No sound';
     if ($('level').textContent !== text) $('level').textContent = text;
@@ -465,26 +743,30 @@ function videoClock(from, rate) {
 
 async function record(all = false, follow = false) {
   if (state !== 'idle') return;
-  const me = session = { all }, i = current, [from, to] = clip(i), guided = hear && project.guide;
+  const me = session = { all, comp: comping }, i = current, [from, to] = clip(i), guided = hear && project.guide;
   // Unlock the video inside the tap, for browsers that stop sound started later.
   video.muted = !guided;
   if (guided) { video.volume = 0; video.play().then(() => { if (session === me && state !== 'rec') video.pause(); }).catch(() => {}); }
   if (!mic.on && !await startMic()) { session = null; buttons(); return; }
+  comping = false;
   if (session !== me || document.hidden) { session = null; return; }
   stayAwake();
   if (mic.ctx && mic.ctx.state !== 'running') mic.ctx.resume();
   peaks = [];
+  if (selection) selection = null;
+  hearing = false; live = null; head = from;
   setState('count');
   say('');
   drawStrip();
+  redraw();
   timer(0, planned(block()) / speed);
   clearMarks();
-  $('liveText').textContent = 'Get ready';
+  $('liveText').textContent = 'Take ' + nextNumber(block());
   mic.blocks = mic.blocks.slice(-20);
   mic.keep();
   const ready = seek(video, from);
   for (let n = follow ? 1 : 3; n; n--) {
-    $('count').textContent = n;
+    $('recordText').textContent = n;
     await wait(follow ? 1000 : 900);
     if (session !== me) return;
   }
@@ -498,7 +780,9 @@ async function record(all = false, follow = false) {
   try { await video.play(); } catch { video.muted = true; await video.play().catch(() => {}); }
   if (session !== me) return;
   Object.assign(me, { from, speed, began: clock.began });
-  $('liveText').textContent = 'Recording';
+  live = { wave: new Wave(), start: 0, k: mic.rate / RATE, at: t => (((clock.zero - live.start) / 1000 + (t - from) / speed)) * live.k };
+  mic.onsound = (data, starts) => { if (!live) return; live.start ||= starts; live.wave.add(data); };
+  tracks.model.live = live;
   setState('rec');
   const step = () => {
     if (session !== me || state !== 'rec') return;
@@ -506,7 +790,9 @@ async function record(all = false, follow = false) {
     const t = (performance.now() - clock.zero) / 1000;
     me.now = () => Math.min(to, from + (performance.now() - clock.zero) / 1000 * speed);
     if (video.currentTime >= to - 0.03) video.pause(); else if (stuck(me)) { clock.stop(); rescue(me.now); }
+    head = Math.min(to, from + t * speed);
     highlight(b.now, from + t * speed);
+    tracks.moveHead(head, true);
     timer(Math.max(0, t - lead), target);
     if (mic.heardAt && performance.now() - mic.heardAt > 1500) return finish(false, 'The microphone stopped.');
     if (t > LONGEST) return finish(false, `Recording stops after ${LONGEST / 60} minutes.`);
@@ -520,6 +806,7 @@ async function finish(next, note = '') {
   const me = session, end = performance.now(), b = block(), i = current;
   const zero = me.clock.zero, spread = me.speed;
   me.clock.stop();
+  mic.onsound = null;
   video.pause();
   setState('busy');
   const { samples, holes } = await mic.cut(zero - PRE * 1000, end);
@@ -535,10 +822,13 @@ async function finish(next, note = '') {
     text, length: samples.length / RATE, speech, spoken: speech[1] - speech[0], speed: spread, pre: PRE,
     peak, level, lost: holes, processed: mic.processed, cut: !!note, made: Date.now(),
     problem: note ? `Cut off. ${note}` : holes > 1400 ? 'Some sound was lost.' : problem };
+  take.wave = Wave.of(samples);
   take.wav = encodeWav(samples);                           // in memory only until it is stored
   b.takes.push(take);
+  const back = me.comp;
   // A take that was cut off never goes into the film by itself.
-  if (!take.cut && (!b.byHand || !chosen(b))) b.chosen = take.id;
+  if (!take.cut && !mixed(b) && (!b.byHand || !chosen(b))) { b.chosen = take.id; b.comp = null; }
+  if (back) comping = true;
   const stored = saveTake(take).then(() => {               // now there is something to keep: Firefox asks the user here
     if (!asked && saving) { asked = true; store.safety(true).then(t => { warning &&= t; }); }
   });                           // the screen does not wait for the disk
@@ -550,11 +840,13 @@ async function finish(next, note = '') {
     return record(true, true);
   }
   show();
-  const more = !take.cut && b.chosen !== take.id ? [node('button', { textContent: 'Use take ' + take.number, onclick: () => { b.chosen = take.id; saveState(); show(); say(''); } })] : [];
+  prepare(project);
+  const more = !take.cut && !decision(b)?.takes.includes(take.id) ? [node('button', { textContent: 'Use take ' + take.number, onclick: () => tracks.act.use(i, take.id) })] : [];
   const keep = PHONE && saving && !take.cut && warning && (warning !== TIP || !remember('voiceboothTold')) ? warning : '';
   if (keep) { warning = ''; remember('voiceboothTold', 1); }
-  say([take.problem, more.length ? `Take ${chosen(b).number} is still used.` : '', tip || keep].filter(Boolean).join(' '), ...more);
+  say([take.problem, more.length ? mixed(b) ? 'The result has not changed.' : chosen(b) ? `Take ${chosen(b).number} is still used.` : '' : '', tip || keep].filter(Boolean).join(' '), ...more);
   tip = '';
+  teach();
   await stored;
 }
 
@@ -565,7 +857,8 @@ function quit() {
 
 /** Ends whatever runs now, without keeping it. */
 function halt() {
-  const was = state;
+  const was = state, back = was === 'rec' || was === 'count' ? session?.comp : false;
+  mic.onsound = null;
   session?.clock?.stop();
   session = null;
   player.stop();
@@ -573,35 +866,89 @@ function halt() {
   video.volume = 1;
   mic.drop();
   if (was === 'idle' || was === 'busy') return;
+  if (back) comping = true;
+  const stay = was === 'take' || was === 'guide';
   setState('idle');
   clearMarks();
-  show();
+  show(stay);
 }
 
 async function saveTake(t) {
   if (!saving) return;
-  const { wav, ...take } = t;
+  const { wav, points, ...take } = t, w = t.wave;
+  if (w) { const n = Math.ceil(w.samples / 128); take.wave = { lo: w.lo.slice(0, n), hi: w.hi.slice(0, n), samples: w.samples, faults: w.faults }; }
   try { await store.putTake(take, wav); delete t.wav; } catch { storageFailed(); }
 }
 
 async function deleteTake(b, t) {
   if (state === 'take') halt();
+  history_.kind = '';
   t.wav = await soundOf(t).catch(() => null);              // for Undo
   if (!b.takes.includes(t)) return;
-  const at = b.takes.indexOf(t), before = [b.chosen, b.byHand];
+  const at = b.takes.indexOf(t), before = [b.chosen, b.byHand, b.comp];
   b.takes.splice(at, 1);
   if (b.chosen === t.id) { b.chosen = b.takes.findLast(x => !x.cut)?.id ?? null; b.byHand = false; }
+  b.comp = without(b.comp, id => b.takes.some(x => x.id === id), b.chosen);
   store.removeTake(t.id).catch(() => {});
   saveState();
   show();
   $('takesNote').replaceChildren(`Take ${t.number} deleted. `, node('button', { textContent: 'Undo', onclick: () => {
     b.takes.splice(at, 0, t);
-    [b.chosen, b.byHand] = before;
+    [b.chosen, b.byHand, b.comp] = before;
     saveTake(t); saveState(); $('takesNote').textContent = ''; show();
   } }));
 }
 
 /* ---------- Listening ---------- */
+
+/** The result of the part, from the playhead or from the chosen stretch. */
+async function playResult() {
+  if (state !== 'idle') return;
+  const b = block(), c = decision(b);
+  if (!c) { const t = b.takes.at(-1); return t ? playTake(b, t) : hearGuide(); }
+  sleepMic(); player.unlock(); stayAwake(); say('');
+  const [from, to] = clip(current), w = b.now.words, me = session = { b };
+  const first = selection ? Math.max(from, selection.from - 0.4) : head > from + 0.15 && head < w.at(-1)[1] - 0.1 ? head : from;
+  me.stop = selection ? Math.min(to, selection.to + 0.3) : to; me.home = selection ? first : from;
+  setState('take');
+  const s = await sounding(me).catch(() => null);
+  if (session !== me) return;
+  if (!s) { halt(); return say('This take is not stored any more.'); }
+  me.go = t => { me.stop = Math.max(me.stop, t + 0.5); start(t); };
+  const start = async t => { const s = await sounding(me); if (session === me) player.play(s.samples, s.map, s.ontime, s.onend, Math.max(0, Math.min(s.samples.length / RATE - 0.06, s.place.moment(t))), s.place); };
+  start(first);
+}
+/** Sound, picture and clock of what is heard now: the result or the guide voice. */
+async function sounding(me) {
+  const { b } = me, [from, to] = clip(project.blocks.indexOf(b)), w = b.now.words, w0 = w[0][0], w1 = w.at(-1)[1], guide = hearing && await guideSamples();
+  const end = () => { if (session !== me) return; head = me.home; halt(); jump(head); };
+  let r, place, map;
+  if (guide) { place = { film: t => t, moment: t => t }; r = { samples: guide, speech: [w0, w1] }; map = t => ({ at: t, rate: 1 }); }
+  else {
+    r = await resultOf(b);
+    if (!r) return null;
+    place = { film: t => toFilm(r.points, t), moment: f => toTake(r.points, f) };
+    const [a, z] = r.speech, rate = (w1 - w0) / Math.max(0.05, z - a);
+    map = t => { const at = w0 + (t - a) * rate; return at < from ? { at: from, rate: 0 } : at > to ? { at: to, rate: 0 } : { at, rate }; };
+  }
+  const ontime = t => {
+    if (session !== me) return;
+    const f = place.film(t);
+    if (tracks.drag?.kind !== 'head') { head = f; tracks.moveHead(Math.min(to, Math.max(from, f)), true); }
+    highlight(b.now, f);
+    $('clock').textContent = Math.max(0, Math.min(t, r.speech[1]) - r.speech[0]).toFixed(1) + ' s';
+    $('strip').style.setProperty('--done', Math.max(0, Math.min(1, (f - w0) / (w1 - w0))));
+    if (f >= me.stop) end();
+  };
+  return { samples: r.samples, map, ontime, onend: end, place };
+}
+/** After a change while it plays: the new sound goes on at the same word, without a gap. */
+async function hear_() {
+  const me = session;
+  if (state !== 'take' || !me?.go) { if (state === 'idle') rest(); return; }
+  const s = await sounding(me).catch(() => null);
+  if (s && session === me) player.swap(s.samples, s.map, s.ontime, s.onend, s.place);
+}
 
 async function playTake(b, t) {
   if (state === 'take' || state === 'guide') halt();
@@ -613,8 +960,6 @@ async function playTake(b, t) {
   const me = session = { take: t.id }, [from, to] = clip(current), words = wordsOf(b, t);
   $('liveText').textContent = 'Take ' + t.number;
   setState('take');
-  show();
-  drawText(words);
   const wav = await soundOf(t).catch(() => null);
   if (session !== me) return;
   if (!wav) { halt(); return say('This take is not stored any more.'); }
@@ -622,7 +967,7 @@ async function playTake(b, t) {
   player.play(samples, s => {
     const at = from + (s - t.pre) * t.speed;
     return s < t.pre ? { at: from, rate: 0 } : at >= to ? { at: to, rate: 0 } : { at, rate: t.speed };
-  }, s => { highlight(words, from + (s - t.pre) * t.speed); timer(Math.max(0, Math.min(s, t.speech[1]) - t.speech[0]), planned(b)); }, halt);
+  }, s => { const f = from + (s - t.pre) * t.speed; if (words.words.length === spans.length) highlight(words, f); if (tracks.drag?.kind !== 'head') tracks.moveHead(head = Math.max(from, Math.min(to, f)), true); timer(Math.max(0, Math.min(s, t.speech[1]) - t.speech[0]), planned(b)); }, () => { head = from; halt(); jump(from); });
 }
 
 async function hearGuide() {
@@ -636,7 +981,6 @@ async function hearGuide() {
   video.muted = !project.guide;
   $('liveText').textContent = project.guide ? 'Example' : 'Part ' + (current + 1);
   setState('guide');
-  drawStrip();
   if (Math.abs(video.currentTime - from) > 0.05) video.currentTime = from;
   video.playbackRate = speed;
   await video.play().catch(() => {});                      // inside the tap, or a phone plays no sound
@@ -645,13 +989,46 @@ async function hearGuide() {
     if (session !== me) return;
     const t = video.currentTime;
     highlight(b.now, t);
+    tracks.moveHead(head = t, true);
     timer(Math.max(0, t - b.first.words[0][0]) / speed, planned(b) / speed);
-    if (t >= to || video.ended) return halt();
+    if (t >= to || video.ended) { head = from; halt(); return jump(from); }
     if (stuck(me)) rescue();
     requestAnimationFrame(step);
   };
   step();
 }
+
+/**
+ * A take with its samples and the times of its words. The guide voice says the same words at known times, so the take is
+ * matched with it. Without a guide the pauses give the times in the first take, and the others are matched with that one.
+ */
+async function heard(b, t) {
+  const samples = await samplesOf(t), shown = wordsOf(b, t);
+  t.times ??= await wordTimes(b, t, samples, shown);
+  return { samples, speech: t.speech, film: shown.words, words: t.times, points: ties(shown.words, t.times) };
+}
+async function wordTimes(b, t, samples, shown) {
+  const w = shown.words, through = points => w.map(([a, z]) => { const s = toTake(points, a); return [s, Math.max(s + 0.02, toTake(points, z))]; });
+  const guide = t.text === b.first.text && await guideSamples();
+  if (guide) return through(match(guide, [w[0][0], w.at(-1)[1]], samples, t.speech));
+  const first = b.takes.find(x => x.text === t.text && !x.cut) || t;
+  if (first === t) return align(analyse(samples).runs, shown);
+  const other = await heard(b, first), points = match(other.samples, other.speech, samples, t.speech);
+  return other.words.map(([a, z]) => { const s = toTake(points, a); return [s, Math.max(s + 0.02, toTake(points, z))]; });
+}
+/** What is heard for a part: one take, or one made from pieces of several. */
+async function resultOf(b) {
+  const c = decision(b), used = c ? b.takes.filter(x => c.takes.includes(x.id)) : [], key = JSON.stringify(c);
+  if (!used.length) return null;
+  if (b.result?.key === key) return b.result.value;
+  const all = new Map();
+  for (const x of used) all.set(x.id, await heard(b, x));
+  const value = render(c, all);
+  if (project && b === block()) { for (const x of project.blocks) if (x !== b) x.result = null; b.result = { key, value }; }        // one part in memory is enough
+  return value;
+}
+
+const textOf = result => result.words.map(w => w[2]).join(' ');
 
 /* ---------- The whole film ---------- */
 
@@ -666,17 +1043,17 @@ async function guideSamples() {
 
 let reel = null;
 async function buildReel() {
-  const guide = project.blocks.some(b => !chosen(b)) ? await guideSamples() : null;
+  const guide = project.blocks.some(b => !done(b)) ? await guideSamples() : null;
   const parts = [];
   for (const [i, b] of project.blocks.entries()) parts.push(await part(b, i));
   async function part(b, i) {
-    const t = chosen(b), w = b.first.words;
+    const t = await resultOf(b), w = b.first.words;
     const base = { gap: gapBefore(i), planned: planned(b) };
-    if (t) return { ...base, samples: decodeWav(await soundOf(t)), speech: t.speech };
+    if (t) return { ...base, samples: t.samples, speech: t.speech, text: textOf(t) };
     if (guide) return { ...base, samples: guide, speech: [w[0][0], w.at(-1)[1]] };
     return { ...base, speech: null };
   }
-  const { samples, at } = join(parts, tail());
+  const { samples, at } = join(parts, tail()), shown = project.blocks.map((b, i) => wordsOf(b, parts[i].text === undefined ? chosen(b) : parts[i]));
   // Points that tie the new time to the film: speech starts and ends, straight lines between.
   const ties = [[0, 0], ...at.flatMap(([a, z], i) => { const w = project.blocks[i].first.words; return [[a, w[0][0]], [z, w.at(-1)[1]]]; }), [samples.length / RATE, project.length]];
   const map = s => {
@@ -685,7 +1062,7 @@ async function buildReel() {
     const [a, x] = ties[k], [z, y] = ties[k + 1], rate = (y - x) / Math.max(0.01, z - a);
     return { at: Math.min(project.length - 0.05, x + (s - a) * rate), rate };
   };
-  return { samples, at, map, length: samples.length / RATE, phrases: project.blocks.map(b => phraseList(wordsOf(b, chosen(b)))) };
+  return { samples, at, map, length: samples.length / RATE, shown, phrases: shown.map(phraseList) };
 }
 
 async function openFilm(from = 0) {
@@ -696,7 +1073,7 @@ async function openFilm(from = 0) {
   say('');
   setState('busy');
   try { reel = await buildReel(); } catch { setState('idle'); return say('The takes could not be read. Load the page again.'); }
-  current = from;
+  current = from; selection = null; hearing = false; comping = false;
   $('liveText').textContent = 'All parts';
   playFilm(from ? Math.max(0, reel.at[from][0] - 0.4) : 0);
 }
@@ -710,18 +1087,27 @@ async function playFilm(from) {
 function filmAt(me, s) {
   if (session !== me) return;
   if (me.starting) { me.starting = false; buttons(); }
-  const i = Math.max(0, reel.at.findLastIndex(([a]) => s >= a - 0.4)), b = project.blocks[i], shown = wordsOf(b, chosen(b)), w = shown.words, [a, z] = reel.at[i];
+  const i = Math.max(0, reel.at.findLastIndex(([a]) => s >= a - 0.4)), b = project.blocks[i], shown = reel.shown[i], w = shown.words, [a, z] = reel.at[i];
   if (me.part !== i) {
     me.part = current = i;
     drawStrip();
-    drawText(shown);
+    drawNotes();
+    place();
+    redraw();
     buttons();
-    const note = chosen(b) ? '' : `Part ${i + 1} has no take.`;
+    const note = done(b) ? '' : `Part ${i + 1} has no take.`;
     if ($('message').textContent !== note) say(note);
   }
-  highlight(shown, w[0][0] + (s - a) / (z - a) * (w.at(-1)[1] - w[0][0]));
+  const f = w[0][0] + (s - a) / (z - a) * (w.at(-1)[1] - w[0][0]);
+  if (shown.words.length === spans.length) highlight(shown, f);
+  if (tracks.drag?.kind !== 'head') tracks.moveHead(head = Math.max(0, Math.min(project.length, f)), true);
   timer(s, reel.length);
   $('strip').style.setProperty('--done', Math.max(0, Math.min(1, (s - a) / (z - a))));
+}
+/** Film time to time in the joined sound. */
+function reelTime(t) {
+  const i = Math.max(0, project.blocks.findLastIndex((_, i) => t >= clip(i)[0])), w = project.blocks[i].now.words, [a, z] = reel.at[i];
+  return Math.max(0, Math.min(reel.length - 0.1, a + (t - w[0][0]) / (w.at(-1)[1] - w[0][0]) * (z - a)));
 }
 async function toggleFilm() {
   if (session.ended || !player.playing) return playFilm(0);
@@ -735,10 +1121,11 @@ function openExport() {
   if (state !== 'idle') return;
   sleepMic();
   const missing = project.blocks.map((b, i) => done(b) ? 0 : i + 1).filter(Boolean);
-  const lines = project.blocks.map((b, i) => { const t = chosen(b); return !t ? '' : t.problem ? `Part ${i + 1}: ${t.problem}` : t.text !== b.now.text ? `Part ${i + 1} was recorded with other text.` : ''; }).filter(Boolean);
+  const lines = project.blocks.map((b, i) => { const t = mixed(b) ? null : chosen(b); return !t ? '' : t.problem ? `Part ${i + 1}: ${t.problem}` : t.text !== b.now.text ? `Part ${i + 1} was recorded with other text.` : ''; }).filter(Boolean);
   if (missing.length) lines.unshift(missing.length > 1 ? `Parts ${missing.join(', ')} have no take.` : `Part ${missing[0]} has no take.`);
   $('exportList').replaceChildren(...lines.map(textContent => node('li', { textContent })));
   $('exportDone').textContent = '';
+  $('exportTitle').textContent = sendWord();
   const share = canShare();
   $('exportShare').hidden = !share;
   $('exportSave').className = share ? '' : 'solid';
@@ -750,27 +1137,39 @@ export async function makeZip() {
   const r = x => Math.round(x * 1000) / 1000, two = n => String(n).padStart(2, '0'), files = [];
   const about = (t, file) => ({ file, number: t.number, length: r(t.length), speech: t.speech.map(r), spoken: r(t.spoken), pace: t.speed,
     picture_starts: t.pre, peak_db: r(t.peak), level_db: r(t.level), lost_samples: t.lost, cut_off: !!t.cut, voice_processing: t.processed ?? null, problem: t.problem, recorded: new Date(t.made).toISOString() });
-  const blocks = project.blocks.map((b, i) => {
-    const t = chosen(b), w = t ? wordsOf(b, t) : b.now, g0 = w.words[0][0], g1 = w.words.at(-1)[1];
-    // Rough times inside the take: the plan stretched over the speech that was found.
-    const [a, z] = t ? t.speech : [0, planned(b)], at = x => r(a + (x - g0) / (g1 - g0) * (z - a));
-    const others = b.takes.filter(x => x !== t).map(x => {
+  const blocks = [];
+  for (const [i, b] of project.blocks.entries()) {
+    const c = mixed(b), t = c ? null : chosen(b), sound = await resultOf(b), w = sound ? wordsOf(b, { text: textOf(sound) }) : b.now;
+    const plan0 = w.words[0][0], raw = new Map(), other = b.takes.filter(x => x !== t).map(x => {
       const file = `other-takes/block-${two(i + 1)}-take-${two(x.number)}.wav`;
       files.push([file, () => soundOf(x)]);
+      raw.set(x.id, file);
       return { ...about(x, file), text: x.text };
     });
     const file = `chosen/block-${two(i + 1)}.wav`;
-    if (t) files.push([file, () => soundOf(t)]);
-    return { number: i + 1, text: w.text, original_text: b.first.text, changed: w.text !== b.first.text, planned: r(planned(b)), gap_before: r(gapBefore(i)),
-      film: [r(g0), r(g1)], take: t && about(t, file),
-      phrases: phraseList(w).map(p => ({ text: p.text, start: at(p.start), end: at(p.end) })), words: w.words.map(([s, e, x]) => [at(s), at(e), x]), other_takes: others };
-  });
+    let take = null;
+    if (t) { take = about(t, file); files.push([file, () => soundOf(t)]); }
+    if (c) {
+      const wav = encodeWav(sound.samples), { peak, level, problem } = analyse(sound.samples), byId = id => b.takes.find(x => x.id === id);
+      const longest = sound.pieces.reduce((a, p) => p.to - p.from > a.to - a.from ? p : a);
+      files.push([file, () => wav]);
+      take = { file, number: byId(longest.take).number, length: r(sound.samples.length / RATE), speech: sound.speech.map(r), spoken: r(sound.speech[1] - sound.speech[0]),
+        peak_db: r(peak), level_db: r(level), problem, pieces: sound.pieces.map(p => ({ take: byId(p.take).number, file: raw.get(p.take), from: r(p.from), to: r(p.to), at: r(p.at),
+          text: sound.words.slice(p.first, p.first + p.count).map(x => x[2]).join(' ') })), film_cuts: c.cuts.map(r) };
+    }
+    // Rough times inside the take, from its pauses.
+    const words = sound ? sound.words.map(([s, e, x]) => [r(s), r(e), x]) : w.words.map(([s, e, x]) => [r(s - plan0), r(e - plan0), x]);
+    blocks.push({ number: i + 1, text: w.text, original_text: b.first.text, changed: w.text !== b.first.text, planned: r(planned(b)), gap_before: r(gapBefore(i)),
+      film: [r(plan0), r(w.words.at(-1)[1])], take, phrases: phraseList({ ...w, words }).map(p => ({ text: p.text, start: p.start, end: p.end })), words, other_takes: other });
+  }
   const old = project.old.map((t, i) => { const file = `other-takes/old-script-${two(i + 1)}.wav`; files.push([file, () => soundOf(t)]); return { ...about(t, file), text: t.text }; });
   const info = { format: 'voicebooth-takes', version: 1, project: project.id, title: project.title, exported: new Date().toISOString(),
     sample_rate: RATE, text: blocks.map(b => b.text).join('\n\n'), film_length: project.length, tail: r(tail()), blocks, old_script_takes: old };
   return writeZip([['voicebooth.json', JSON.stringify(info, null, 1)], ...files]);
 }
 
+/** Where the browser cannot share a file, it is saved, and the button says so. */
+const sendWord = () => canShare() ? 'Send' : 'Save';
 function canShare() {
   try { return PHONE && !!navigator.canShare?.({ files: [new File(['x'], 'x.zip', { type: 'application/zip' })] }); } catch { return false; }
 }
@@ -787,7 +1186,7 @@ async function prepareZip() {
     const file = new File([await makeZip()], `${project.id}-voice-${stamp}.zip`, { type: 'application/zip' });
     if (zip !== me) return;
     me.file = file;
-    $('exportDone').textContent = `${(file.size / 1e6).toFixed(1)} MB`;
+    $('exportDone').textContent = `${canShare() ? '' : 'Save the file, then send it back. '}${(file.size / 1e6).toFixed(1)} MB`;
     $('exportShare').disabled = $('exportSave').disabled = false;
   } catch { if (zip === me) $('exportDone').textContent = 'The file could not be made. Load the page again. Your takes are safe.'; }
 }
@@ -807,7 +1206,7 @@ function saveZip() {
   const link = URL.createObjectURL(zip.file), a = node('a', { href: link, download: zip.file.name });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(link), 60000);
-  $('exportDone').textContent = `${zip.file.name} is in ${IOS ? 'Files, Downloads' : 'Downloads'}.`;
+  $('exportDone').textContent = `${zip.file.name} is in ${IOS ? 'Files, Downloads' : 'Downloads'}. Send that file back.`;
 }
 
 /* ---------- Editing words ---------- */
@@ -833,39 +1232,77 @@ function main() {
   else if (state !== 'busy') halt();
 }
 $('record').onclick = main;
-$('listen').onclick = () => { const b = block(), t = best(b); if (state === 'film') halt(); else if (t) playTake(b, t); else hearGuide(); };
+$('listen').onclick = () => { const b = block(), t = best(b); if (state === 'rec' || state === 'count') quit(); else if (state === 'film') halt(); else if (t && mode() === 'read') playTake(b, b.takes.at(-1)); else if (t) playResult(); else hearGuide(); };
 $('next').onclick = () => {
-  if (state === 'film') { halt(); openExport(); } else if (state === 'rec') finish(true); else if (project.blocks.every(done)) openFilm(); else go(open_());
+  if (state === 'film') { halt(); openExport(); } else if (state === 'rec') finish(true); else if (project.blocks.every(done)) openFilm(); else go(done(block()) ? open_() : current + 1);
 };
-$('look').onclick = () => setLook(ORDER[(ORDER.indexOf(look) + 1) % ORDER.length]);
+document.querySelectorAll('#looks button').forEach(e => { e.onclick = () => setLook(e.dataset.look); });
 $('notes').onclick = () => box('notesBox');
-$('takesOpen').onclick = () => { $('takesNote').textContent = ''; box('takesBox'); };
+/** Phone: to the screen with all takes or back. Part, playhead and chosen phrase stay. */
+let kept = null;                                           // where the takes stood: {part, top, pan}
+function setComping(on) {
+  if (wide.matches || on === comping || (state !== 'idle' && state !== 'take') || (on && !block().takes.length)) return;
+  if (state === 'take') halt();
+  if (!on) kept = { part: current, top: $('roll').scrollTop, pan: tracks.pan };
+  comping = on;
+  const e = $('tracks');
+  e.classList.remove('from-left', 'from-right'); void e.offsetWidth; e.classList.add(on ? 'from-right' : 'from-left');
+  show(true);
+  if (!on) return;
+  teach();
+  if (kept?.part === current) { tracks.panTo(kept.pan); $('roll').scrollTop = kept.top; } else tracks.show(head);
+}
+$('toTakes').onclick = () => setComping(true);
+$('toRecord').onclick = () => setComping(false);
+// A swipe sideways does the same. Not from the very edge, that is the way back of the phone. The lanes come first while they can move.
+{
+  let from = null;
+  $('booth').addEventListener('pointerdown', e => { from = e.pointerType === 'touch' && e.isPrimary && e.clientX > 24 && e.clientX < innerWidth - 24 && !e.target.closest('#now, #foot') ? e : null; });
+  $('booth').addEventListener('pointercancel', () => { from = null; });
+  addEventListener('pointerup', e => {
+    if (!from || e.pointerId !== from.pointerId) return;
+    const dx = e.clientX - from.clientX, dy = e.clientY - from.clientY, held = tracks.drag && tracks.drag.kind !== 'swipe';
+    from = null;
+    if (!held && Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.6) setComping(dx < 0);
+  }, true);
+}
+$('undo').onclick = () => travel('undo');
+$('redo').onclick = () => travel('redo');
+$('snap').onclick = () => { snapping = !snapping; tracks.model.snap = snapping; buttons(); };
+$('cutHere').onclick = cutHere;
+$('zoomIn').onclick = () => tracks.setZoom(tracks.zoom * 1.4);
+$('zoomOut').onclick = () => tracks.setZoom(tracks.zoom / 1.4);
+const setFilmView = on => { filmView = on; tracks.zoom = 1; redraw(); tracks.show(head); buttons(); };
+$('fitPart').onclick = () => setFilmView(false);
+$('fitFilm').onclick = () => setFilmView(true);
+$('filmTop').onclick = () => openFilm();
+$('exportTop').onclick = () => openExport();
 $('parts').onclick = () => {
   const film = state === 'film';
   if (film && player.playing && !player.paused) toggleFilm();
-  $('partsList').replaceChildren(...project.blocks.map((b, i) => {
-    const e = node('li', {}, node('button', { onclick: () => { $('partsBox').close(); if (film && state === 'film') playFilm(Math.max(0, reel.at[i][0] - 0.4)); else go(i); } },
-      node('span', { className: 'name', textContent: `${i + 1}  ${b.now.text}` }), ...(done(b) ? [icon('check')] : [])));
-    e.firstChild.setAttribute('aria-current', i === current);
-    return e;
-  }));
+  drawParts();
   $('partsBox').showModal();
 };
-$('more').onclick = () => {
-  const some = project.blocks.some(b => b.takes.length);
+/** What the menu shows now. */
+function settings() {
+  const some = project.blocks.some(b => b.takes.length) || project.old.length > 0;
   $('guide').hidden = $('hearBox').hidden = !project.guide;
   $('recordAll').hidden = project.blocks.length < 2;
-  $('filmOpen').hidden = $('exportOpen').hidden = $('erase').hidden = !some && !project.old.length;
+  $('exportOpen').querySelector('span').textContent = sendWord();
+  $('takesList').hidden = !block().takes.length;
+  for (const id of ['filmOpen', 'exportOpen', 'erase']) $(id).hidden = !some;
   $('micRow').hidden = !armed || $('micSelect').options.length < 2;
-  $('placeRow').hidden = !$('text').classList.contains('over');
+  $('placeRow').hidden = !$('tracks').dataset.over;
   $('speed').value = Math.round(speed * 100);
   $('speedText').textContent = Math.round(speed * 100) + '%';
   $('hear').checked = hear;
-  box('menu');
-};
+}
+$('more').onclick = () => { settings(); box('menu'); };
+$('editOpen').onclick = () => $('edit').click();
 /** A row of the menu closes it first. */
 const row = (id, run) => { $(id).addEventListener('click', () => { $('menu').close(); run(); }); };
 row('guide', hearGuide);
+row('takesList', () => { $('takesNote').textContent = ''; box('takesBox'); });
 row('recordAll', () => { current = 0; show(); record(true); });
 row('filmOpen', () => openFilm());
 row('exportOpen', openExport);
@@ -874,7 +1311,7 @@ $('exportSave').onclick = saveZip;
 $('exportShare').onclick = shareZip;
 $('export').addEventListener('close', () => { zip = null; });
 $('micSelect').onchange = async e => { await startMic(e.target.value); sleepMic(); buttons(); };
-$('speed').oninput = e => { speed = e.target.value / 100; $('speedText').textContent = e.target.value + '%'; timer(0, planned(block()) / speed); };
+$('speed').oninput = e => { speed = e.target.value / 100; $('speedText').textContent = e.target.value + '%'; rest(); };
 $('speed').onchange = saveState;
 $('hear').onchange = e => { hear = e.target.checked; };
 $('low').checked = remember('voiceboothLow') === '1';
@@ -882,6 +1319,7 @@ $('low').onchange = e => { remember('voiceboothLow', e.target.checked ? '1' : ''
 document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => b.closest('dialog').close(); });
 document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e => { if (e.target === d && !d.querySelector('textarea')) { const r = d.getBoundingClientRect(); if (e.clientY < r.top || e.clientX < r.left || e.clientX > r.right || e.clientY > r.bottom) d.close(); } }));
 
+for (const id of ['hear', 'micSelect']) $(id).addEventListener('change', () => $(id).blur());      // so that Space records again
 row('erase', () => {
   const n = project.blocks.reduce((x, b) => x + b.takes.length, project.old.length);
   $('confirmText').textContent = n === 1 ? 'Delete the take?' : `Delete all ${n} takes?`;
@@ -889,7 +1327,8 @@ row('erase', () => {
     $('confirm').close();
     try { await store.eraseTakes(project.id); } catch { return storageFailed(); }
     project.old = [];
-    for (const b of project.blocks) { b.takes = []; b.chosen = null; b.byHand = false; }
+    for (const b of project.blocks) { b.takes = []; b.chosen = null; b.comp = null; b.byHand = false; b.result = null; }
+    history_ = new History(); selection = null; comping = false;
     saveState(); say(''); show();
   };
   $('confirm').showModal();
@@ -899,9 +1338,9 @@ $('leave').onclick = () => { if (state !== 'busy') history.back(); };
 addEventListener('popstate', () => {
   if (body.dataset.view !== 'booth') { if (history.state?.booth) history.back(); return; }
   const box = document.querySelector('dialog[open]');
-  if (box || state !== 'idle') {
+  if (box || state !== 'idle' || comping) {
     history.pushState({ booth: true }, '');
-    if (box) box.close(); else if (state === 'rec') finish(false, 'You went back.'); else if (state !== 'busy') halt();
+    if (box) box.close(); else if (state === 'idle') setComping(false); else if (state === 'rec') finish(false, 'You went back.'); else if (state !== 'busy') halt();
     return;
   }
   mic.close();
@@ -918,15 +1357,26 @@ addEventListener('popstate', () => {
 
 const typing = e => e.target.closest?.('textarea, select, input:not([type=checkbox]):not([type=range])');
 addEventListener('keydown', e => {
-  if (body.dataset.view !== 'booth' || typing(e) || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return;
+  if (body.dataset.view !== 'booth' || typing(e) || document.querySelector('dialog[open]')) return;
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && /^[zy]$/i.test(e.key)) { e.preventDefault(); return travel(e.shiftKey || /y/i.test(e.key) ? 'redo' : 'undo'); }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const edit = mode() === 'edit' && (state === 'idle' || state === 'take');
   if (e.code === 'Space') {
     e.preventDefault();
     if (e.repeat) return;
     if (state === 'rec' && session.all) finish(true); else main();
-  } else if (e.key === 'Escape') quit();
-  else if (e.key === 'ArrowRight') go(current + 1);
-  else if (e.key === 'ArrowLeft') go(current - 1);
-  else if (e.key === 'v') $('look').click();
+  } else if (e.key === 'Escape') { if (state === 'idle' && selection) { selection = null; mark(); } else quit(); }
+  else if (e.target.id === 'speed') return;
+  else if (e.key === 'ArrowDown') { e.preventDefault(); go(current + 1); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); go(current - 1); }
+  else if (edit && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); }
+  else if (edit && /^[1-9]$/.test(e.key)) { const t = block().takes.find(t => t.number === +e.key); if (t) tracks.act.use(current, t.id); }
+  else if (edit && e.key === 'c') cutHere();
+  else if (edit && (e.key === '+' || e.key === '=')) $('zoomIn').click();
+  else if (edit && e.key === '-') $('zoomOut').click();
+  else if (e.key === 'p' && (state === 'idle' || state === 'take' || state === 'guide')) { if (state === 'idle') { if (!$('listen').disabled) $('listen').click(); } else halt(); }
+  else if (e.key === 's' && state === 'film') $('next').click();
+  else if (e.key === 'v' && !wide.matches) setLook(ORDER[(ORDER.indexOf(look) + 1) % ORDER.length]);
 });
 // Space always records, so it must not also press the button that has the focus.
 addEventListener('keyup', e => { if (e.code === 'Space' && body.dataset.view === 'booth' && !typing(e) && !document.querySelector('dialog[open]')) e.preventDefault(); });
@@ -937,9 +1387,11 @@ document.addEventListener('visibilitychange', async () => {
   else if (state !== 'idle' && state !== 'busy') halt();
   if (PHONE && document.hidden && state === 'idle') { mic.close(); buttons(); }
 });
+wide.addEventListener('change', arrange);
+arrange();
 new ResizeObserver(place).observe(booth);
 new ResizeObserver(place).observe($('foot'));
-document.fonts?.ready.then(place);
+document.fonts?.ready.then(() => { place(); redraw(); });
 
 /* ---------- Start screen ---------- */
 

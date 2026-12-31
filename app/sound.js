@@ -31,6 +31,8 @@ export async function resample(x, from) {
   return (await ctx.startRendering()).getChannelData(0);
 }
 
+/** From here a sample counts as too loud. */
+export const LOUD = 0.96;
 const dB = x => 20 * Math.log10(Math.max(x, 1e-6));
 
 /** Where the speech is, how loud it is, and what is wrong with it. */
@@ -43,7 +45,7 @@ export function analyse(x) {
       const a = Math.abs(x[k]);
       sum += a * a;
       if (a > peak) peak = a;
-      if (a > 0.96) clipped++;
+      if (a > LOUD) clipped++;
     }
     rms.push(Math.sqrt(sum / hop));
   }
@@ -64,7 +66,7 @@ export function analyse(x) {
   const problem = peak < 0.004 || !runs.length ? 'No voice heard. Check the microphone.'
     : clipped > 3 ? 'Too loud, it may distort. Move back a little.'
     : dB(loud) < -42 ? 'Very quiet. Move closer.' : '';
-  return { speech, peak: dB(peak), level: dB(loud), problem };
+  return { speech, peak: dB(peak), level: dB(loud), problem, runs: runs.length ? runs.map(([a, z]) => [a / 100, z / 100]) : [[0, length]] };
 }
 
 /**

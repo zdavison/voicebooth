@@ -3,7 +3,7 @@
 import json, math, subprocess, sys, tempfile, wave
 from array import array
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / ".claude/skills/make-voicebooth-file/scripts"))
 import build_project as bp
 
 W, H, FPS, SR = 270, 480, 24, 48000

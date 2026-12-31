@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { site, browser, idle, recording, take, knownSound, readWav, follow, temp, ROOT } from './help.js';
+import { site, browser, idle, recording, take, menu, knownSound, readWav, follow, temp, ROOT } from './help.js';
 import { readZip } from '../app/zip.js';
 
 test('record, retake, edit, reload, preview, export, import', { timeout: 120000 }, async t => {
@@ -20,24 +20,24 @@ test('record, retake, edit, reload, preview, export, import', { timeout: 120000 
   // Block 1: two takes, the first one chosen by hand, a third thrown away.
   await page.keyboard.press('Space'); await recording(page); await page.waitForTimeout(1200);
   await page.evaluate(() => { const end = performance.now() + 1100; while (performance.now() < end); });   // the page hangs for a second: no sound may be lost
-  for (let i = 0; i < 4; i++) { await page.keyboard.press('v'); await page.waitForTimeout(300); }                             // other views, and no sound may be lost
+  // The window changes to the phone layout and back, in every view: no sound may be lost.
+  for (const [width, height] of [[1024, 768], [700, 900], [400, 700], [1440, 900]]) { await page.setViewportSize({ width, height }); await page.waitForTimeout(200); await page.keyboard.press('v'); await page.waitForTimeout(100); }
   await page.keyboard.press('Space'); await idle(page);
   await take(page, 7000);
-  await page.click('#takesOpen'); await page.click('li[data-take="1"] .use'); await page.click('#takesBox [data-close]');
+  await page.click('#lanes [data-take="1"]');
   await page.keyboard.press('Space'); await recording(page); await page.waitForTimeout(600); await page.keyboard.press('Escape'); await idle(page);
   assert.equal(await page.locator('#takes li').count(), 2);
 
   // Delete and undo.
-  await page.click('#takesOpen'); await page.click('li[data-take="2"] .delete');
+  await menu(page, 'takesList'); await page.click('li[data-take="2"] .delete');
   await page.waitForFunction(() => document.querySelectorAll('#takes li').length === 1);
   await page.click('#takesNote >> text=Undo');
   await page.waitForFunction(() => document.querySelectorAll('#takes li').length === 2);
-
   await page.click('#takesBox [data-close]');
 
   // Block 2 with changed words. A space typed in the editor must not record.
-  await page.keyboard.press('ArrowRight');
-  await page.click('#more'); await page.click('#edit');
+  await page.keyboard.press('ArrowDown');
+  await page.click('#editOpen');
   await page.fill('#editText', 'Halfway over it meets a yellow sponge, which is large and not in');
   await page.keyboard.press('End'); await page.keyboard.type(' any hurry.');
   await page.click('#editSave');
@@ -47,31 +47,31 @@ test('record, retake, edit, reload, preview, export, import', { timeout: 120000 
   // Reload: project, takes, choice and words are still there.
   await page.reload();                                      // the project opens again by itself
   await page.waitForSelector('#booth', { state: 'visible' });
-  assert.match(await page.textContent('#where'), /3 \/ 3/);
-  await page.keyboard.press('ArrowLeft');
+  assert.match(await page.textContent('#where'), /Part 3 of 3/);
+  await page.keyboard.press('ArrowUp');
   assert.match(await page.textContent('#text'), /yellow\s+sponge/);
-  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowUp');
   assert.equal(await page.locator('#takes li').count(), 2);
   assert.equal(await page.getAttribute('li[data-take="1"] .use', 'aria-pressed'), 'true');
 
   // Take playback with the picture, preview with a missing block, then record all in one go.
-  await page.click('#takesOpen'); await page.click('li[data-take="1"] .play');
+  await menu(page, 'takesList'); await page.click('li[data-take="1"] .play');
   await page.waitForSelector('body[data-state=take]');
   await page.waitForTimeout(1500);
   assert.ok(await page.evaluate(() => document.getElementById('video').currentTime) > 0.9);
   await page.keyboard.press('Escape'); await idle(page);
-  await page.click('#more'); await page.click('#filmOpen'); await page.waitForSelector('body[data-state=film]');
+  await page.click('#filmTop'); await page.waitForSelector('body[data-state=film]');
   await page.keyboard.press('Space'); await page.waitForSelector('#record[data-does=play]'); await page.keyboard.press('Space'); await page.waitForSelector('#record[data-does=pause]');
-  await page.click('#parts'); await page.click('#partsList li:nth-child(3) button');
+  await page.click('#strip button:nth-child(3)');
   await page.waitForFunction(() => /Part 3 has no take/.test(document.getElementById('message').textContent));
   await page.click('#listen'); await idle(page);
-  await page.click('#more'); await page.click('#recordAll');
+  await menu(page, 'recordAll');
   for (let i = 0; i < 3; i++) { await recording(page); await page.waitForTimeout(2600); await page.keyboard.press('Space'); await page.waitForSelector('body:not([data-state=rec])'); }
   await idle(page);
-  assert.equal(await page.textContent('#next'), 'Finish');
+  assert.match(await page.textContent('#next'), /^Finish/);
 
   // Export and check the sound against the file the fake microphone played.
-  await page.click('#more'); await page.click('#exportOpen');
+  await page.click('#exportTop');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#exportSave')]);
   const zipPath = join(dir, 'takes.zip');
   await dl.saveAs(zipPath);
@@ -109,7 +109,7 @@ test('record, retake, edit, reload, preview, export, import', { timeout: 120000 
 
   // Erase.
   await page.click('#export [data-close]');
-  await page.click('#more'); await page.click('#erase'); await page.click('#confirmYes');
+  await menu(page, 'erase'); await page.click('#confirmYes');
   await page.waitForFunction(() => !document.querySelector('#strip .has'));
   await page.click('#leave');
   await page.waitForFunction(() => /0 takes/.test(document.getElementById('recent').textContent));

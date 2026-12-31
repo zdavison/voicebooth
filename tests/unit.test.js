@@ -65,5 +65,5 @@ test('join keeps the planned gaps', () => {
   assert.equal(samples[48000 * 3], 0);
 });
 test('no em dashes in the interface', async () => {
-  for (const f of ['index.html', 'app/app.js', 'app/mic.js', 'README.md']) assert.ok(!(await readFile(ROOT + f, 'utf8')).includes('\u2014'), f);
+  for (const f of ['.claude/skills/make-voicebooth-file/SKILL.md', '.claude/skills/make-voicebooth-file/format.md', 'index.html', 'app/app.js', 'app/mic.js', 'README.md']) assert.ok(!(await readFile(ROOT + f, 'utf8')).includes('\u2014'), f);
 });

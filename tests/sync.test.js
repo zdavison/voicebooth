@@ -37,11 +37,11 @@ for (const [pace, slow, block, way = 'direct'] of cases) test(`picture and sound
   await page.goto(s.url);
   await page.click('#tryDemo'); await page.waitForSelector('#booth', { state: 'visible' });
   await page.evaluate(p => { const e = document.getElementById('speed'); e.value = p; e.dispatchEvent(new Event('input')); }, pace);
-  for (let i = 0; i < block; i++) await page.keyboard.press('ArrowRight');
+  for (let i = 0; i < block; i++) await page.keyboard.press('ArrowDown');
   if (slow > 1) await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: slow });
   await page.keyboard.press('Space'); await recording(page);
   await page.waitForTimeout(5500); await page.keyboard.press('Space'); await idle(page);
-  await page.click('#more'); await page.click('#exportOpen');
+  await page.click('#exportTop');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#exportSave')]);
   const zip = await readZip(new Blob([await readFile(await dl.path())]));
   const info = JSON.parse(await (await zip.get('voicebooth.json')()).text());

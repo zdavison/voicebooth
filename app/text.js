@@ -1,7 +1,7 @@
 // Words, phrases and their times.
 const clean = w => w.toLowerCase().replace(/\u2019/g, "'").replace(/[^\p{L}\p{N}']/gu, '');
-const pause = w => /[.!?:]["'\u201d\u2019)]*$/.test(w) ? 5 : /[,;]["'\u201d\u2019)]*$/.test(w) ? 3 : 0;
-const weigh = w => clean(w).length + 2;
+export const pause = w => /[.!?:]["'\u201d\u2019)]*$/.test(w) ? 5 : /[,;]["'\u201d\u2019)]*$/.test(w) ? 3 : 0;
+export const weigh = w => clean(w).length + 2;
 export const split = text => text.trim().split(/\s+/).filter(Boolean);
 export const tidy = text => split(text).join(' ');
 

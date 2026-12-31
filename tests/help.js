@@ -42,6 +42,8 @@ export async function browser(t, args = [], options = {}) {
 }
 export const idle = (page, timeout = 15000) => page.waitForSelector('body[data-state=idle]', { timeout });
 export const recording = page => page.waitForSelector('body[data-state=rec]');
+/** A row of the menu. */
+export const menu = async (page, id) => { await page.click('#more'); await page.click('#' + id); };
 /** Space, wait for the count, speak for `ms`, Space. */
 export async function take(page, ms) {
   await page.keyboard.press('Space');
@@ -119,7 +121,8 @@ export const unfit = page => page.evaluate(() => {
   for (const e of root.querySelectorAll('button, select, input:not([type=checkbox]):not(.away)')) {
     if (!e.checkVisibility({ visibilityProperty: true })) continue;
     const r = e.getBoundingClientRect(), name = e.id || e.textContent;
-    if (r.width < 43.5 || r.height < 43.5) out.push(`${name} is ${Math.round(r.width)} x ${Math.round(r.height)}`);
+    if (e.closest('#strip')) continue;                     // on a phone only a sign, not to be touched
+    if (r.width < (e.closest('#lanes') ? 20 : 43.5) || r.height < 43.5) out.push(`${name} is ${Math.round(r.width)} x ${Math.round(r.height)}`);
     if (!e.closest('#blocks') && (r.left < -1 || r.right > innerWidth + 1)) out.push(name + ' is outside');
   }
   const r = document.getElementById('record').getBoundingClientRect();
@@ -142,3 +145,24 @@ export async function start(t, { args = [], options = {}, init } = {}) {
 }
 export const demo = async page => { await page.tap('#tryDemo'); await page.waitForSelector('#booth', { state: 'visible' }); };
 export const tapTake = async (page, ms) => { await page.tap('#record'); await recording(page); await page.waitForTimeout(ms); await page.tap('#record'); await idle(page); };
+
+/** The browsers to test in; ENGINES=webkit takes only that one. Those that are not set up (WEBKIT, FIREFOX) are left out. A tone is the microphone where there is no fake one. */
+export const engines = () => Object.fromEntries(Object.entries(all()).filter(([name]) => !process.env.ENGINES || process.env.ENGINES.includes(name)));
+const all = () => ({
+  chromium: async (t, options) => { const file = join(await temp(), 'k.wav'); await knownSound(file, 30, 0.2); return browser(t, ['--use-file-for-fake-audio-capture=' + file], options); },
+  webkit: process.env.WEBKIT && (async (t, options) => {
+    const got = await webkitPage(t, options);
+    await got.page.addInitScript(() => { Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { enumerateDevices: async () => [], addEventListener() {}, getUserMedia: async () => {
+      const c = new AudioContext(), o = c.createOscillator(), g = c.createGain(), d = c.createMediaStreamDestination(); g.gain.value = 0.3; o.connect(g).connect(d); o.start(); await c.resume(); return d.stream;
+    } } }); });
+    return got;
+  }),
+  firefox: process.env.FIREFOX && (async (t, options) => {
+    const { firefox } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright-core');
+    const b = await firefox.launch({ ...(process.env.FIREFOX === 'default' ? {} : { executablePath: process.env.FIREFOX }), firefoxUserPrefs: { 'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true } });
+    t.after(() => b.close());
+    const page = await b.newPage({ acceptDownloads: true, ...options }), errors = [];
+    page.on('pageerror', e => errors.push(e.stack || e.message));
+    return { page, errors };
+  }),
+});

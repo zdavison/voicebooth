@@ -1,5 +1,5 @@
 // The microphone: opened once, always listening for the level, cut into takes by time.
-import { resample } from './sound.js?v=7';
+import { resample } from './sound.js?v=9';
 
 const UA = navigator.userAgent;
 export const IOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
@@ -139,6 +139,7 @@ export class Mic {
     for (let i = 0; i < data.length; i++) { const a = Math.abs(data[i]); if (a > this.peak) this.peak = a; }
     this.blocks.push({ frame, data, lost: this.lost });
     this.heardAt = performance.now();
+    this.onsound?.(data, frame / sr * 1000 + this.offset);
     if (!this.keeping) while (this.blocks.length > 100) this.blocks.shift();
   }
 
