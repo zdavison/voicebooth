@@ -129,6 +129,8 @@ def check(path, script=None):
         return ['project.json needs "format": "voicebooth-project" and "version": 1'], notes, lines
     if any(i.compress_type not in (0, 8) for i in z.infolist()):
         bad("the zip may only use stored or deflated entries")
+    if not isinstance(p.get("film_fixed", False), bool):
+        bad("film_fixed must be true or false")
     for k in ("id", "title", "video"):
         if not isinstance(p.get(k), str) or not p[k].strip():
             bad(f"{k} is missing")

@@ -11,8 +11,8 @@
 <meta name="description" content="Record a voiceover in time with a film, one block of the script at a time.">
 <meta name="format-detection" content="telephone=no">
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=10">
-<script type="module" src="app/app.js?v=10"></script>
+<link rel="stylesheet" href="style.css?v=11">
+<script type="module" src="app/app.js?v=11"></script>
 </head>
 <body data-view="start" data-state="idle">
 <noscript>voicebooth needs JavaScript.</noscript>
@@ -74,11 +74,11 @@
     <p id="plan"><span class="lab">Plan</span><span id="planText"></span></p>
     <div id="tools" role="group" aria-label="Edit the result">
       <button id="undo" aria-label="Undo" title="Undo (Ctrl Z)"><svg aria-hidden="true"><use href="#i-undo"/></svg></button><button id="redo" aria-label="Redo" title="Redo (Ctrl Shift Z)"><svg aria-hidden="true"><use href="#i-redo"/></svg></button><button id="snap" aria-pressed="true" title="Cuts go to the gaps between words (hold Alt: not this time)">Snap<span class="long"> to gaps</span></button><button id="cutHere" aria-label="Split here" title="Split here (C)"><svg aria-hidden="true"><use href="#i-split"/></svg></button>
-      <span class="zoom"><button id="zoomOut" aria-label="Zoom out" title="Zoom out (-)"><svg aria-hidden="true"><use href="#i-out"/></svg></button><button id="zoomIn" aria-label="Zoom in" title="Zoom in (+)"><svg aria-hidden="true"><use href="#i-in"/></svg></button></span><button id="fitPart">Part</button><button id="fitFilm">Film</button>
+      <button id="editHere" aria-label="Rewrite phrase" title="Rewrite phrase"><svg aria-hidden="true"><use href="#i-edit"/></svg></button><span class="zoom"><button id="zoomOut" aria-label="Zoom out" title="Zoom out (-)"><svg aria-hidden="true"><use href="#i-out"/></svg></button><button id="zoomIn" aria-label="Zoom in" title="Zoom in (+)"><svg aria-hidden="true"><use href="#i-in"/></svg></button></span><button id="fitPart">Part</button><button id="fitFilm">Film</button>
     </div>
     <div id="tabs" role="group" aria-label="Screen"><button id="toRecord">Read</button><button id="toTakes">Takes</button></div>
     <div id="looks" role="group" aria-label="View"><button data-look="film" aria-label="Video" title="Video"><svg aria-hidden="true"><use href="#i-film"/></svg></button><button data-look="both" aria-label="Video and text" title="Video and text"><svg aria-hidden="true"><use href="#i-both"/></svg></button><button data-look="text" aria-label="Text" title="Text"><svg aria-hidden="true"><use href="#i-text"/></svg></button></div>
-    <div id="acts"><button id="editOpen" aria-label="Edit text" title="Edit text"><svg aria-hidden="true"><use href="#i-edit"/></svg>Edit text</button><button id="filmTop" aria-label="Play all" title="Play all"><svg aria-hidden="true"><use href="#i-play"/></svg> Play all</button><button id="exportTop" aria-label="Send" title="Send"><svg aria-hidden="true"><use href="#i-share"/></svg></button></div>
+    <div id="acts"><button id="editOpen" title="Rewrite the chosen phrase (E)"><svg aria-hidden="true"><use href="#i-edit"/></svg>Rewrite</button><button id="filmTop" aria-label="Play all" title="Play all"><svg aria-hidden="true"><use href="#i-play"/></svg> Play all</button><button id="exportTop" aria-label="Send" title="Send"><svg aria-hidden="true"><use href="#i-share"/></svg></button></div>
     <button id="more" aria-label="Menu" title="Menu"><svg aria-hidden="true"><use href="#i-menu"/></svg></button>
   </header>
 
@@ -92,6 +92,14 @@
   </footer>
   <section id="side" aria-label="Notes"><ol id="sideParts" class="rows"></ol></section>
 </main>
+<form id="change" hidden aria-label="Rewrite phrase">
+  <textarea id="changeText" rows="1" spellcheck="true" enterkeyhint="done" aria-label="Words of this phrase" aria-describedby="changeFit changePart"></textarea>
+  <div id="changeSide">
+    <div id="gauge" aria-hidden="true"><i></i><b></b></div>
+    <p id="changeFit"></p><p id="changePart"></p>
+    <div id="changeKeys"><button type="button" id="changeCancel" aria-label="Cancel" title="Cancel (Esc)"><svg aria-hidden="true"><use href="#i-close"/></svg></button><button type="button" id="changeWas">Original</button><button id="changeSave" title="Save (Enter)">Save</button><button type="button" id="changeRecord" title="Save and record only this phrase (Ctrl Enter)"><svg aria-hidden="true"><use href="#i-record"/></svg>Record</button></div>
+  </div>
+</form>
 <div id="safe" aria-hidden="true"></div>
 
 <dialog id="partsBox"><h2>Parts</h2><button data-close aria-label="Close" title="Close (Esc)"><svg aria-hidden="true"><use href="#i-close"/></svg></button><ol id="partsList" class="rows"></ol></dialog>
@@ -111,6 +119,7 @@
     <label id="micRow"><span class="with"><svg aria-hidden="true"><use href="#i-mic"/></svg>Microphone</span><select id="micSelect"></select></label>
     <label>Video speed<output id="speedText" for="speed"></output><input type="range" id="speed" min="70" max="130" step="5"></label>
     <label id="hearBox">Example in headphones<input type="checkbox" id="hear"></label>
+    <label>Film length is fixed<input type="checkbox" id="fixed"></label>
     <label id="placeRow">Text at bottom<input type="checkbox" id="low"></label>
     <button id="erase"><svg aria-hidden="true"><use href="#i-delete"/></svg><span>Delete all takes</span></button>
   </div>

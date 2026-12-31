@@ -109,6 +109,16 @@ def main():
                   f"{b['take']['spoken'] - b['planned']:+.2f} s against the plan" + (", TEXT CHANGED" if b["changed"] else ""))
     for n in notes:
         print("  check", n)
+    # Words that are not those of the project file. Older zips have only the texts of the whole block.
+    changed = [(b["number"], c) for b in blocks for c in b.get("changes", [])]
+    changed += [(b["number"], {"original": b["original_text"], "text": b["text"], "recorded": True}) for b in blocks if b.get("changed") and "changes" not in b]
+    if changed:
+        print("Changed words. Check the facts in them:")
+    for number, c in changed:
+        where = f"block {number}" + (f", phrase {c['phrase']}" if "phrase" in c else "")
+        print(f"  {where}: \"{c['original']}\" -> " + (f"\"{c['text']}\"" if c["text"] else "left out"))
+        if not c["recorded"]:
+            print("    NOT RECORDED" + (f": the voice says \"{c['heard']}\"" if c.get("heard") else ""))
 
 
 if __name__ == "__main__":

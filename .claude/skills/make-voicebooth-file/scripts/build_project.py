@@ -440,6 +440,8 @@ def build(cfg, base, out=None):
     out.parent.mkdir(parents=True, exist_ok=True)
     project = {"format": "voicebooth-project", "version": 1, "id": slug, "title": title, "video": "video.mp4",
                "guide": has_guide, "length": round(length, 3), "timed": bool(timings), "blocks": result}
+    if cfg.get("film_fixed"):
+        project["film_fixed"] = True
     with tempfile.TemporaryDirectory() as tmp:
         mp4, part = Path(tmp) / "video.mp4", out.with_name(out.name + ".part")
         if not video:
@@ -469,6 +471,7 @@ def main():
         ap.add_argument("--" + k)
     ap.add_argument("--wpm", type=float, help=f"words a minute where times are estimated, default {WPM}")
     ap.add_argument("--no-guide", action="store_true", help="leave out the sound of the video")
+    ap.add_argument("--film-fixed", action="store_true", help="the film is finished: the voice must fit its length")
     ap.add_argument("-o", "--out")
     a = ap.parse_args()
     cfg, base = {}, Path.cwd()
@@ -480,6 +483,8 @@ def main():
             cfg[k] = v if k in ("title", "id") else str(Path(v).expanduser().resolve())
     if a.no_guide:
         cfg["guide"] = False
+    if a.film_fixed:
+        cfg["film_fixed"] = True
     if a.wpm:
         cfg["wpm"] = a.wpm
     out = build(cfg, base, a.out)

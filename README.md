@@ -27,9 +27,26 @@ The film is always shown whole. Only if it almost has the shape of the screen, u
 | **Notes** | How to say it, and how to pronounce names. Underlined words are stressed. |
 | **1 / 7** | All parts. |
 | **Read**, **3 takes** | The two screens of a part: recording, and all its takes. A swipe sideways does the same. |
-| Menu (three lines) | Edit the text, the list of takes (play one, delete), record all parts in one go, play all, send, microphone, video speed, example in the headphones, delete all takes. |
+| A phrase | Rewrite it. |
+| Menu (three lines) | Edit the text of the whole part, the list of takes (play one, delete), record all parts in one go, play all, send, microphone, video speed, example in the headphones, delete all takes. |
 
-If you change words, say exactly what is written: the text is sent too and becomes the captions.
+The text is sent too and becomes the captions, so say exactly what is written. Other words are quickly written:
+
+## Change words while you record
+
+Tap a phrase in the large text and write. On a computer: click the phrase and press E, or double-click it. In the track view of a phone: the phrase, then the pencil.
+
+The bar shows how much of its time the phrase needs with the new words. The line in it is the end of the time. Below stands the same in syllables, "14 of 15 syllables", and in words: **fits**, **tight** (speak up to 20 percent faster) or **too long**. The second line counts the whole part, because a long phrase and a short one can even each other out. It is only advice: you can keep any words.
+
+- **Save** keeps the words. So does a tap anywhere else. The cross drops them. **Original** brings back the words of the project file.
+- **Record** saves and records only this phrase. The film starts a second earlier, the other words are grey. The new take goes into the result at its place; **Undo** takes it out again. On a computer R does the same for the chosen phrase. The whole part must have been recorded once before.
+- Older takes stay. Where they have the old words they are crossed with thin lines and marked "old words". If you choose such a take, the changed phrase keeps the new words, unless you tap **Use anyway**.
+- Undo also brings back the old words.
+- **Film length is fixed** in the menu: switch it on if the film is finished. Then the words are measured against the film. Off, the film can still be cut to the voice, and the words are measured against your own voice.
+
+**How good is the estimate?** It counts syllables, letters and the phrase itself, and reads numbers as they are spoken ("1940s" is nineteen forties). It learns your pace from your takes; before the first take it uses the guide voice, or an average pace. Tested with four computer voices on phrases that were not used to set it up: it was off by 11 to 13 percent on average (332 phrases; 12 to 22 percent for single words). For a phrase that is rewritten in part it was off by 9 percent, and 38 of 40 were within 20 percent. A real voice varies more, so take "tight" as a hint and not as a measurement.
+
+The estimate is made for English. In other languages with Latin, Greek or Cyrillic letters it counts groups of vowels and letters, which is rougher and not tested, and numbers count as in English. In languages without spaces between words, or without written vowels, do not trust the numbers.
 
 ## Use the best of several takes
 
@@ -73,6 +90,8 @@ Hold the mouse over a button to see its name and its key.
 | Left, right | The take beside it. |
 | Up, down | Other part. |
 | C | Split at the red line. |
+| E | Rewrite the chosen phrase. Enter saves, Ctrl Enter saves and records it. |
+| R | Record only the chosen phrase. |
 | Ctrl Z, Ctrl Shift Z | Undo, redo. |
 | + and - | Zoom. |
 | Esc | Throw the running take away, choose nothing, or close. |
@@ -127,6 +146,7 @@ python3 tools/build_project.py --video film.mp4 --script script.txt --timings ti
 | `hints` | Instead of a sheet: a list of delivery hints, one for each block. |
 | `say_as` | Instead of the names list: `{"Name": "how to say it"}`. |
 | `guide` | A guide voice with the same time as the film. If left out, the sound of the video is used. `false`: no guide. |
+| `film_fixed` | `true` if the film is finished and cannot get longer. |
 | `id` | Names the project in the browser. The same `id` later finds the same takes. Default: from the title. |
 
 Build again with a changed script and open the new file: blocks whose text did not change keep their takes. Takes of removed or changed blocks go into the export under `other-takes/old-script-*.wav`.
@@ -168,17 +188,18 @@ other-takes/block-01-take-02.wav
 other-takes/old-script-01.wav
 ```
 
-`voicebooth.json` has `format` (`voicebooth-takes`), `version`, `project`, `title`, `text` (the final script), `film_length`, `tail` (seconds after the last word) and `blocks`. Each block:
+`voicebooth.json` has `format` (`voicebooth-takes`), `version`, `project`, `title`, `text` (the final script), `film_length`, `film_fixed`, `tail` (seconds after the last word) and `blocks`. Each block:
 
 | Field | Meaning |
 |---|---|
 | `number`, `text`, `original_text`, `changed` | The words spoken in the chosen take, and the words of the project file. |
+| `changes` | The phrases with other words than the project file: `phrase` (from 1), `original`, `text` (the script now, empty if left out), `recorded` (`false`: the voice does not say it yet), and then `heard`. `import_takes.py` prints them, so that you can check facts. |
 | `planned`, `gap_before`, `film` | Planned length, planned pause before the block, and its place in the guide film. Seconds. |
 | `take` | `null`, or `file`, `number`, `length`, `speech` (`[from, to]` in the WAV), `spoken` (its length), `pace` (1 is the planned speed), `picture_starts` (where in the WAV the picture started; the sound before it is kept for early voices), `peak_db`, `level_db`, `lost_samples`, `cut_off` (the phone ended the take), `voice_processing` (`false`: the browser says the sound is raw; `null`: it does not say), `problem`, `recorded`. |
 | `phrases`, `words` | Rough times inside the WAV of `take`. They follow the pauses and the sound of the takes, also across cuts. |
 | `take.pieces` | Only if the result is made from several takes: for each piece `take` (number), `file`, `from` and `to` (seconds in that file), `at` (where it starts in the result) and `text`. |
 | `take.film_cuts` | The same cuts in seconds of the film. |
-| `other_takes` | As `take`, with the `text` of each. If the result is made from several takes, all of them are here, untouched. |
+| `other_takes` | As `take`, with the `text` of each. If the result is made from several takes, all of them are here, untouched. A take of a single phrase has its number in `phrase` and `film_starts`, the second of the film where it began. |
 
 The WAV files are raw: 48 kHz, mono, 24-bit, with echo cancellation, noise suppression and automatic gain switched off, and never the guide voice, except what the microphone hears. Use headphones with the guide.
 
@@ -186,10 +207,10 @@ The WAV files are raw: 48 kHz, mono, 24-bit, with echo cancellation, noise suppr
 
 | | State |
 |---|---|
-| Chromium, computer and phone size (360 to 430 wide, and on its side) | Tested on Linux by touch, mouse and keys, with a fake microphone: recording without lost samples, tracks and cuts, change of take without a gap, picture and sound within one picture of the film, interruptions, sharing, export, import. |
-| WebKit, phone size | Tested on Linux with a tone as the microphone, also the tracks. This is the engine of Safari, not Safari on an iPhone: no real microphone, share sheet or file picker. Some builds stop films above about 1 MB that come from a `blob:` address. The page notices and gives them the film as a `data:` address. |
+| Chromium, computer and phone size (360 to 430 wide, and on its side) | Tested on Linux by touch, mouse and keys, with a fake microphone: recording without lost samples, tracks and cuts, rewriting a phrase and recording only that one, change of take without a gap, picture and sound within one picture of the film, interruptions, sharing, export, import. |
+| WebKit, phone size | Tested on Linux with a tone as the microphone, also the tracks and rewriting. This is the engine of Safari, not Safari on an iPhone: no real microphone, share sheet or file picker. Some builds stop films above about 1 MB that come from a `blob:` address. The page notices and gives them the film as a `data:` address. |
 | A real iPhone, a real Android phone, a real Mac | Not tested yet. |
-| Firefox, computer | Tested on Linux with a fake microphone: opening, recording without holes, the three views, tracks and cuts, listening, reload, the film, export, import. It needs a sound output (speakers or headphones), also to record. After the first take it asks whether the page may keep its data; recording goes on whatever you answer. |
+| Firefox, computer | Tested on Linux with a fake microphone: opening, recording without holes, the three views, tracks and cuts, rewriting, listening, reload, the film, export, import. It needs a sound output (speakers or headphones), also to record. After the first take it asks whether the page may keep its data; recording goes on whatever you answer. |
 
 ## Work on it
 

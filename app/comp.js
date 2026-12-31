@@ -1,7 +1,7 @@
 // The result of a part: which take is heard from where to where.
 // Everything is measured in the time of the film. Takes are faster or slower than the film, so each has a map from
 // film time to its own time, tied at every word. A cut between two words is then a cut between the same words in every take.
-import { RATE } from './sound.js?v=10';
+import { RATE } from './sound.js?v=11';
 const FADE = 0.012, NEAR = 0.06;
 
 /* ---------- The decisions: {cuts: [film time, ...], takes: [id, ...]}, always one take more than cuts ---------- */
@@ -11,8 +11,8 @@ export const pieces = c => c.takes.map((take, i) => ({ take, from: c.cuts[i - 1]
 export const takeAt = (c, t) => c.takes[c.cuts.filter(x => x <= t).length];
 export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-/** The middle of each quiet place between two words. */
-export const gapsOf = words => words.slice(1).map((w, i) => (words[i][1] + w[0]) / 2);
+/** The middle of each quiet place between two words. Where words were changed, text.js has set them. */
+export const gapsOf = words => words.gaps || words.slice(1).map((w, i) => (words[i][1] + w[0]) / 2);
 /** The nearest place between two words, or the start or end of the part (minus and plus infinity). */
 export function snap(words, t) {
   const all = [[words[0][0], -Infinity], ...gapsOf(words).map(g => [g, g]), [words.at(-1)[1], Infinity]];
@@ -133,6 +133,6 @@ export function render(c, takes) {
   });
   const end = list.at(-1), s0 = Math.min(list[0].t.speech[0], (list[0].z - 1) / RATE);
   return { samples: out, speech: [s0, Math.max(s0 + 0.05, (end.at - end.a) / RATE + end.t.speech[1])],
-    words: words.map(([a, z, w]) => [a, z, w]), points: ties(words.map(w => [w[3], w[4]]), words),
+    words: words.map(([a, z, w]) => [a, z, w]), film: words.map(w => (w[3] + w[4]) / 2), points: ties(words.map(w => [w[3], w[4]]), words),
     pieces: list.map(p => ({ take: p.take, from: p.a / RATE, to: p.z / RATE, at: p.at / RATE, first: p.first, count: p.count })) };
 }

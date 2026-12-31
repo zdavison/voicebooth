@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { writeZip, readZip } from '../app/zip.js';
 import { encodeWav, decodeWav, analyse, join } from '../app/sound.js';
-import { reword, phraseList, roughBlocks, tidy } from '../app/text.js';
+import { reword, relay, linesOf, windowOf, phraseList, roughBlocks, tidy } from '../app/text.js';
+import { gapsOf } from '../app/comp.js';
+import { spoken, syllables, judge } from '../app/fit.js';
 import { ROOT } from './help.js';
 
 const demo = async () => JSON.parse(await (await (await readZip(new Blob([await readFile(ROOT + 'demo/demo.voicebooth')]))).get('project.json')()).text());
@@ -48,6 +50,32 @@ test('changed words: same span, in order, phrases and marks move along', async (
     assert.ok(phraseList(n).every(p => p.to - p.from <= 9));
   }
   assert.equal(reword(b, b.text), b);
+});
+test('a rewritten phrase leaves the others and all edges where they are', async () => {
+  for (const b of (await demo()).blocks) for (let k = 0; k < b.phrases.length; k++) for (const text of ['One.', 'a much longer phrase than the one that stood here, with far more words in it', '']) {
+    const lines = linesOf(b).map((x, i) => i === k ? text : x);
+    if (!lines.some(Boolean)) continue;
+    const n = relay(b, lines), g = gapsOf(n.words);
+    assert.deepEqual(linesOf(n), lines); assert.equal(n.text, lines.filter(Boolean).join(' ')); assert.ok(ordered(n)); assert.equal(g.length, n.words.length - 1);
+    assert.ok(g.every((x, i) => i === 0 || x > g[i - 1]) && g.every((x, i) => x >= n.words[i][1] - 1e-6 && x <= n.words[i + 1][0] + 1e-6), 'gaps lie between the words');
+    n.phrases.forEach((from, i) => { const [a, z] = windowOf(b, n.of[i]), to = (n.phrases[i + 1] ?? n.words.length) - 1; if (text) assert.ok(n.words[from][0] >= a && n.words[to][1] <= z); });
+    if (text) phraseList(b).forEach((p, i) => { if (i !== k) assert.deepEqual(phraseList(n).filter((_, j) => n.of[j] === i).map(q => [q.start, q.end]), [[p.start, p.end]]); });
+    assert.deepEqual(relay(b, linesOf(b)), b); assert.equal(n.breaths.every(i => i < n.words.length), true);
+  }
+});
+test('numbers as they are spoken, syllables, and what fits', () => {
+  for (const [a, b] of [['1940s', 'nineteen forties'], ['1954,', 'nineteen fifty four'], ['312', 'three hundred and twelve'], ['49%', 'forty nine percent'], ['3rd', 'third'], ['2,500', 'two thousand five hundred'], ['UK', 'u. k.'], ['well-known', 'well known']]) assert.equal(spoken(a), b);
+  for (const [w, n] of [['captain', 2], ['every', 2], ['photographer', 4], ['walked', 1], ['wanted', 2], ['table', 2], ['the', 1], ['electricity', 5], ['caf\u00e9', 2]]) assert.equal(syllables(w), n, w);
+  const film = [{ text: 'It has no captain,', length: 1.2, pause: 0.3 }, { text: 'only a crease.', length: 0.9, pause: 0.5 }], is = (a, b, more) => judge({ film, lines: [a, b], ...more });
+  const same = is('It has no captain,', 'only a crease.');
+  assert.deepEqual([...same.phrases.map(p => p.state), same.part.state], ['fits', 'fits', 'fits']);
+  const long = is('It has no captain and no crew of any kind,', 'only a crease.');
+  assert.equal(long.phrases[0].state, 'long'); assert.ok(long.phrases[0].syl > long.phrases[0].room); assert.equal(long.phrases[1].state, 'fits');
+  // A slow reader has more time as long as the film can stretch, and too little if it cannot.
+  const heard = [{ k: 0, text: film[0].text, length: 2, pause: 0.3, used: true }, { k: 1, text: film[1].text, length: 1.5, pause: 0.4, used: true }];
+  assert.equal(is('It has no captain,', 'only a crease.', { heard }).part.state, 'fits');
+  assert.equal(is('It has no captain,', 'only a crease.', { heard, fixed: true }).part.state, 'long');
+  assert.equal(is('', 'only a crease.').phrases[0].syl, 0);
 });
 test('rough times fill the video', () => {
   const b = roughBlocks('One two three.\nStill one.\n\n\nFour five, six.', 10);

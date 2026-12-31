@@ -80,6 +80,8 @@ python3 scripts/build_project.py NAME.json
 python3 scripts/check_project.py singing-kettle.voicebooth --script original.txt
 ```
 
+If the film is finished and will not be cut to the voice, add `"film_fixed": true`. The reader can rewrite a phrase while recording, and the page then says "too long for the film" where new words do not fit.
+
 Every key, and the inside of the file, is in [format.md](format.md). Read it when you use `starts`, `timings`, `wpm` or `say_as`, or when you write a project file without the build program.
 
 `title` also makes the `id`. The same `id` finds the same takes in the browser: keep it when you correct a script, choose another one for another film.
@@ -106,6 +108,7 @@ Tell the person, briefly:
    - Open <https://zdavison.github.io/voicebooth/> in Safari (iPhone) or Chrome (Android), not inside a mail or chat app. **Open voicebooth file**.
    - Red button, 3, 2, 1, read, tap again. The triangle plays it, the red button records another take, the triangle with a bar goes to the next part. The three buttons with a frame and a T change the view: video, video and text, or text.
    - **3 takes** (their number) shows all takes of a part as tracks. Tap a take to use it, or tap a phrase first to use it only there. The track Result is what is sent.
+   - To change words, tap a phrase in the large text and rewrite it. A bar shows if the new words fit in the time. The red dot beside it records only that phrase.
    - After the last part **Finish**, then the arrow out of a box, and send the zip back to you.
    - A quiet room, the phone a hand's width from the mouth. Do it in one sitting: the takes are only on that phone until they are sent.
 
@@ -117,7 +120,7 @@ Do not say that the times are exact if they were estimated. The reader does not 
 python3 scripts/import_takes.py NAME-voice-DATE.zip out/
 ```
 
-It writes `voice.wav` (the chosen take of each part, or the result put together from pieces of several takes, with the planned pauses), `script.txt` (the words as recorded, with changes made on the phone), `script.json` and `timings.json` (rough times). It prints takes that were too loud, too quiet or cut off: tell the person which part to record again. `--allow-missing` leaves silence for parts without a take.
+It writes `voice.wav` (the chosen take of each part, or the result put together from pieces of several takes, with the planned pauses), `script.txt` (the words as recorded, with changes made on the phone), `script.json` and `timings.json` (rough times). It prints takes that were too loud, too quiet or cut off: tell the person which part to record again. Under "Changed words" it lists every phrase that was rewritten, old and new, and says where the voice still has the old words. Check the facts in the new ones (numbers, names, dates) and ask about what you cannot confirm. `--allow-missing` leaves silence for parts without a take.
 
 `voice.wav` has its own length. To put it under the film, cut the film to the new times in `timings.json`, or ask how they want it. Do not stretch the voice.
 

@@ -1,17 +1,18 @@
-import { readZip, writeZip } from './zip.js?v=10';
-import { RATE, encodeWav, decodeWav, analyse, join } from './sound.js?v=10';
-import { tidy, roughBlocks, reword, phraseList, keyOf } from './text.js?v=10';
-import { align } from './align.js?v=10';
-import { match } from './match.js?v=10';
-import { whole, without, render, ties, toTake, toFilm, put, move, split, snap, takeAt, same, gapsOf, History } from './comp.js?v=10';
-import { Wave } from './wave.js?v=10';
-import { Tracks } from './tracks.js?v=10';
-import * as store from './store.js?v=10';
-import { Mic, IOS, PHONE, APPLE, soundFor } from './mic.js?v=10';
-import { Player, seek } from './player.js?v=10';
+import { readZip, writeZip } from './zip.js?v=11';
+import { RATE, encodeWav, decodeWav, analyse, join } from './sound.js?v=11';
+import { tidy, roughBlocks, reword, relay, linesOf, windowOf, homeOf, alike, phraseList, keyOf } from './text.js?v=11';
+import { judge } from './fit.js?v=11';
+import { align } from './align.js?v=11';
+import { match } from './match.js?v=11';
+import { whole, without, pieces, render, ties, toTake, toFilm, put, move, split, snap, takeAt, same, gapsOf, History } from './comp.js?v=11';
+import { Wave } from './wave.js?v=11';
+import { Tracks } from './tracks.js?v=11';
+import * as store from './store.js?v=11';
+import { Mic, IOS, PHONE, APPLE, soundFor } from './mic.js?v=11';
+import { Player, seek } from './player.js?v=11';
 
 // Right after an update a browser may still hold the old index.html and run it with this new program. Then the page is loaded fresh, once.
-const VERSION = '10';
+const VERSION = '11';
 if (new URL(import.meta.url).searchParams.get('v') !== VERSION) {
   let tried; try { tried = sessionStorage.fresh; sessionStorage.fresh = VERSION; } catch { tried = VERSION; }
   if (tried !== VERSION) { await fetch(location.pathname, { cache: 'reload' }).catch(() => {}); location.reload(); await new Promise(() => {}); }
@@ -19,6 +20,7 @@ if (new URL(import.meta.url).searchParams.get('v') !== VERSION) {
 
 const $ = id => document.getElementById(id);
 const LEAD = 0.5;          // seconds of film before the first word of a block
+const PHRASE_LEAD = 1.2;   // the same for a single phrase
 const PRE = 0.5;           // seconds of sound kept from before the picture starts, for early voices
 const body = document.body, booth = $('booth'), video = $('video');
 const mic = new Mic(), player = new Player(video);
@@ -52,7 +54,31 @@ const chosen = b => b.takes.find(t => t.id === b.chosen) || null;
 const mixed = b => b.comp && b.comp.takes.length > 1 ? b.comp : null;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 /** The words and times that belong to a take. */
-const wordsOf = (b, take) => take ? reword(b.first, take.text) : b.now;
+const wordsOf = (b, take) => {
+  if (!take) return b.now;
+  const old = shown.get(take);
+  if (old?.text === take.text) return old.value;
+  let value;
+  if (take.only === undefined) value = take.lines?.length === b.first.phrases.length ? relay(b.first, take.lines) : reword(b.first, take.text);
+  else {                                                   // a take of one phrase: only its words
+    const all = relay(b.first, linesOf(b.first).map((x, k) => k === take.only ? take.text : x)), mine = all.phrases.map((_, i) => i).filter(i => homeOf(all, i) === take.only);
+    const from = all.phrases[mine[0]], to = all.phrases[mine.at(-1) + 1] ?? all.words.length, move = list => list.filter(i => i >= from && i < to).map(i => i - from);
+    value = { ...all, text: take.text, words: all.words.slice(from, to), phrases: mine.map(i => all.phrases[i] - from), of: mine.map(() => take.only), breaths: move(all.breaths), stress: move(all.stress) };
+  }
+  shown.set(take, { text: take.text, value });
+  return value;
+};
+const shown = new WeakMap();
+/** The text of each phrase in a take. A take of one phrase has only that one. */
+const linesIn = (b, t) => t.only === undefined ? linesOf(wordsOf(b, t)) : Object.assign([], { [t.only]: t.text });
+/** The phrases (numbers in the first script) where a take has other words than the script now. */
+const stale = (b, t) => { const now = linesOf(b.now); return linesIn(b, t).flatMap((x, k) => alike(x, now[k]) ? [] : [k]); };
+const mid = (b, k) => (b.first.words[b.first.phrases[k]][0] + b.first.words[(b.first.phrases[k + 1] ?? b.first.words.length) - 1][1]) / 2;
+/** The phrases that are heard with old words. */
+const behind = b => { const c = decision(b); return c ? linesOf(b.now).flatMap((x, k) => { const t = b.takes.find(t => t.id === takeAt(c, mid(b, k))); return t && stale(b, t).includes(k) ? [k] : []; }) : []; };
+/** A take of one phrase cannot be heard outside it. */
+const allowed = (b, c) => pieces(c).every(p => { const t = b.takes.find(t => t.id === p.take); if (t?.only === undefined) return true; const [from, to] = windowOf(b.first, t.only); return p.from >= from - 1e-6 && p.to <= to + 1e-6; });
+const full = t => !t.cut && t.only === undefined;
 const planned = b => b.first.words.at(-1)[1] - b.first.words[0][0];
 const gapBefore = i => i ? Math.max(0.1, project.blocks[i].first.words[0][0] - project.blocks[i - 1].first.words.at(-1)[1]) : project.blocks[0].first.words[0][0];
 const tail = () => Math.max(0.3, project.length - project.blocks.at(-1).first.words.at(-1)[1]);
@@ -85,15 +111,16 @@ async function loadProject(file, job = {}) {
   let keep = !job.unsaved;
   if (keep) try {
     const [saved, takes] = [await store.get('state', p.id), await store.takesOf(p.id)];
-    for (const t of takes.sort((a, b) => a.made - b.made)) (blocks.find(b => b.key === t.block)?.takes ?? next.old).push(t);
+    for (const t of takes.sort((a, b) => a.made - b.made)) { const b = blocks.find(b => b.key === t.block); (b && (t.only === undefined || linesOf(b.first)[t.only] === t.was) ? b.takes : next.old).push(t); }
     for (const b of blocks) {
       const s = saved?.blocks?.[b.key];
-      if (s?.text) b.now = reword(b.first, s.text);
-      b.chosen = b.takes.some(t => t.id === s?.chosen) ? s.chosen : b.takes.findLast(t => !t.cut)?.id ?? null;
+      if (s?.text) b.now = s.lines?.length === b.first.phrases.length ? relay(b.first, s.lines) : reword(b.first, s.text);
+      b.chosen = b.takes.some(t => t.id === s?.chosen) ? s.chosen : b.takes.findLast(full)?.id ?? null;
       b.byHand = !!s?.byHand;
       b.comp = without(s?.comp, id => b.takes.some(t => t.id === id), b.chosen);
     }
     speed = saved?.speed || 1;
+    if (typeof saved?.fixed === 'boolean') next.film_fixed = saved.fixed;
   } catch (e) { if (e instanceof store.Blocked) throw e; keep = false; }
   if (job.off) return;
   saving = keep;
@@ -208,8 +235,8 @@ async function showRecent() {
 async function saveState() {
   if (!saving) return;
   try {
-    await store.put('state', { id: project.id, speed, blocks: Object.fromEntries(project.blocks.map(b =>
-      [b.key, { text: b.now === b.first ? null : b.now.text, chosen: b.chosen, comp: b.comp || undefined, byHand: b.byHand }])) });
+    await store.put('state', { id: project.id, speed, fixed: !!project.film_fixed, blocks: Object.fromEntries(project.blocks.map(b =>
+      [b.key, { text: b.now === b.first ? null : b.now.text, lines: b.now.lines, chosen: b.chosen, comp: b.comp || undefined, byHand: b.byHand }])) });
   } catch { storageFailed(); }
 }
 function storageFailed() { saving = false; say('The browser could not store this. Send your takes before you close the page.'); }
@@ -262,7 +289,7 @@ function buttons() {
   const last = project.blocks.every(done);
   const send = [canShare() ? 'share' : 'save', sendWord(), 'S'], next = ['next', 'Next part', state === 'rec' ? 'Space' : 'Down'];
   put($('next'), film ? send : state === 'rec' && more ? next : idle && done(b) ? (last ? ['', 'Finish', '', 'Finish'] : next) : on ? next : '', on && !film && !(state === 'rec' && more) && !(idle && (done(b) || current + 1 < project.blocks.length)));
-  for (const e of ['leave', 'parts', 'more', 'notes', 'toRecord', 'editOpen', 'filmTop', 'exportTop']) $(e).disabled = !(idle || (e === 'parts' && film));
+  for (const e of ['leave', 'parts', 'more', 'notes', 'toRecord', 'editOpen', 'editHere', 'filmTop', 'exportTop']) $(e).disabled = !(idle || (e === 'parts' && film));
   const some = project.blocks.some(b => b.takes.length);
   if (!some) $('filmTop').disabled = $('exportTop').disabled = true;
   dress($('exportTop'), send[0]); $('exportTop').title = send[1]; $('exportTop').setAttribute('aria-label', send[1]);
@@ -399,23 +426,24 @@ function fit() {
 const mode = () => state === 'rec' || state === 'count' ? 'rec' : wide.matches || comping ? 'edit' : 'read';
 /** Which take is heard where. Null without a take. */
 const decision = b => mixed(b) || (chosen(b) ? whole(b.chosen) : null);
-const brief = (b, t) => t.cut ? 'cut off' : /loud/.test(t.problem) ? 'too loud' : /quiet/.test(t.problem) ? 'too quiet' : /No voice/.test(t.problem) ? 'no voice' : t.problem ? 'sound lost' : t.text !== b.now.text ? 'other text' : '';
+const brief = (b, t) => t.cut ? 'cut off' : /loud/.test(t.problem) ? 'too loud' : /quiet/.test(t.problem) ? 'too quiet' : /No voice/.test(t.problem) ? 'no voice' : t.problem ? 'sound lost' : stale(b, t).length ? 'old words' : '';
 function partModel(i, tiled) {
   const b = project.blocks[i], next = project.blocks[i + 1], c = decision(b), r = b.result?.key === JSON.stringify(c) ? b.result.value : null, only = c?.takes.length === 1 && chosen(b);
-  return { i, from: tiled && !i ? 0 : clip(i)[0], to: next ? (tiled ? clip(i + 1)[0] : clip(i)[1]) : project.length, film: b.now.words, phrases: phraseList(b.now), stress: b.now.stress, breaths: b.now.breaths, comp: c,
+  return { i, from: tiled && !i ? 0 : clip(i)[0], to: next ? (tiled ? clip(i + 1)[0] : clip(i)[1]) : project.length, film: b.now.words, phrases: phraseList(b.now), stress: b.now.stress, breaths: b.now.breaths, comp: c, behind: behind(b),
     length: r ? secs(r.speech[1] - r.speech[0]) : only ? secs(only.spoken) : '',
-    takes: b.takes.map(t => ({ id: t.id, number: t.number, wave: t.wave, points: t.times && (t.points ??= ties(wordsOf(b, t).words, t.times)), speech: t.speech, cut: t.cut, note: brief(b, t), length: secs(t.spoken) })).reverse() };
+    takes: b.takes.map(t => ({ id: t.id, number: t.number, film: wordsOf(b, t).words, only: t.only === undefined ? null : windowOf(b.first, t.only), stale: stale(b, t).map(k => windowOf(b.first, k)), wave: t.wave, points: t.times && (t.points ??= ties(wordsOf(b, t).words, t.times)), speech: t.speech, cut: t.cut, note: brief(b, t), length: secs(t.spoken) })).reverse() };
 }
 function redraw() {
   if (!project || body.dataset.view !== 'booth') return;
   const m = mode(), all = filmView && m === 'edit' && wide.matches, b = block();
   drawn = m;
-  spans = tracks.write({ mode: m, wide: wide.matches, current, selection, hearing, snap: snapping, guide: guideWave, live, next: nextNumber(b),
+  spans = tracks.write({ mode: m, wide: wide.matches, current, selection, hearing, snap: snapping, guide: guideWave, live, only: session?.only, next: nextNumber(b),
     parts: all ? project.blocks.map((_, i) => partModel(i, true)) : [partModel(current)] });
   spans.phrases = phraseList(b.now);
   tracks.head = head;
   tracks.layout();
   marks();
+  placeChange();
   if ($('tracks').classList.contains('flow')) fit();
 }
 /** The chosen phrases and the colour of the take of each. */
@@ -438,6 +466,7 @@ function marks() {
       });
       row.style.setProperty('--bar', `linear-gradient(${stops.join()})`);
     }
+    row.classList.toggle('behind', p.behind.includes(row.home));
     row.setAttribute('aria-pressed', !!selection && row.block === current && mid > selection.from && mid < selection.to);
   }
 }
@@ -477,10 +506,10 @@ async function samplesOf(t) {
 
 /* ---------- Decisions ---------- */
 
-const snapshot = () => project.blocks.map(b => ({ comp: b.comp, chosen: b.chosen, byHand: b.byHand }));
+const snapshot = () => project.blocks.map(b => ({ comp: b.comp, chosen: b.chosen, byHand: b.byHand, now: b.now }));
 function decide(i, c, kind = '') {
   const b = project.blocks[i], before = snapshot();
-  if (same(decision(b), c)) return;
+  if (same(decision(b), c) || !allowed(b, c)) return;
   if (!(kind && history_.kind === kind)) history_.add(before);             // going through the takes is one step for Undo
   history_.kind = kind;
   remember('voiceboothKnows', '1');
@@ -497,9 +526,9 @@ function travel(way) {
   let part = -1;
   project.blocks.forEach((b, i) => {
     const old = to[i];
-    if (same([old.comp, old.chosen], [b.comp, b.chosen])) return;
+    if (same([old.comp, old.chosen], [b.comp, b.chosen]) && old.now === b.now) return;
     const there = id => b.takes.some(t => t.id === id);
-    b.chosen = there(old.chosen) ? old.chosen : b.chosen; b.byHand = old.byHand; b.comp = without(old.comp, there, b.chosen); part = i;
+    b.chosen = there(old.chosen) ? old.chosen : b.chosen; b.byHand = old.byHand; b.now = old.now; b.comp = without(old.comp, there, b.chosen); part = i;
   });
   if (part >= 0 && part !== current) go(part);
   selection = null;
@@ -508,22 +537,45 @@ function travel(way) {
 const near = i => { if (state === 'film' || i !== current && state !== 'idle') halt(); if (i !== current) go(i); };
 const tracks = new Tracks($('tracks'), {
   free: () => state === 'idle' || state === 'take' || state === 'film',
-  /** One take for the chosen stretch, or for the whole part. */
-  use(i, id) {
+  /** One take for the chosen stretch, or for the whole part. Where the take has old words it is only used if the user says so. */
+  use(i, id, anyway) {
     near(i);
-    const b = block(), was = mixed(b), t = b.takes.find(t => t.id === id);
+    const b = block(), was = mixed(b), c = decision(b), t = b.takes.find(t => t.id === id), more = node('button', { textContent: 'Use anyway', onclick: () => this.use(i, id, true) });
     hearing = false;
-    decide(i, selection && decision(b) ? put(decision(b), selection.from, selection.to, id) : whole(id), selection ? '' : 'whole' + i);
-    if (was && !mixed(b) && !selection) say(`Take ${t.number} for the whole part.`, node('button', { textContent: 'Undo', onclick: () => travel('undo') }));
+    if (selection || t.only !== undefined) { const s = selection || {}; this.lay(b, t, s.from ?? -Infinity, s.to ?? Infinity, anyway, more); }
+    else {
+      let next = whole(id), rest = 0;
+      // A changed phrase keeps the take that has the new words.
+      if (c && !anyway) for (const k of stale(b, t)) for (const p of pieces(c)) {
+        const [from, to] = windowOf(b.first, k), x = b.takes.find(t => t.id === p.take);
+        if (x && Math.max(p.from, from) < Math.min(p.to, to) && !stale(b, x).includes(k)) { next = put(next, Math.max(p.from, from), Math.min(p.to, to), p.take); rest++; }
+      }
+      decide(i, next, 'whole' + i);
+      if (rest) say(`Take ${t.number}, except where it has old words.`, more);
+      else if (was && !mixed(b)) say(`Take ${t.number} for the whole part.`, node('button', { textContent: 'Undo', onclick: () => travel('undo') }));
+    }
     redraw();
     tracks.reveal(b.takes.length - 1 - b.takes.indexOf(t));
   },
-  put(i, from, to, id) { near(i); selection = null; hearing = false; decide(i, put(decision(block()) || whole(id), from, to, id)); redraw(); },
+  /** One take for a stretch. */
+  lay(b, t, from, to, anyway, more) {
+    const c = decision(b);
+    if (t.only !== undefined) {
+      const w = windowOf(b.first, t.only);
+      if (!c) return say('Record the whole part first.');
+      from = Math.max(from, w[0]); to = Math.min(to, w[1]);
+      if (!(to > from)) return say(`Take ${t.number} has only \u201c${t.text}\u201d.`);
+    }
+    if (!anyway && stale(b, t).some(k => { const w = windowOf(b.first, k); return Math.max(w[0], from) < Math.min(w[1], to) - 1e-6; })) return say(`Take ${t.number} has the old words here.`, more);
+    decide(current, c ? put(c, from, to, t.id) : whole(t.id));
+  },
+  put(i, from, to, id, anyway) { near(i); selection = null; hearing = false; const b = block(); this.lay(b, b.takes.find(t => t.id === id), from, to, anyway, node('button', { textContent: 'Use anyway', onclick: () => this.put(i, from, to, id, true) })); redraw(); },
+  rewrite(i, k) { if (state !== 'idle' && state !== 'take') return; near(i); if (state === 'take') halt(); openChange(k); },
   cut(i, k, t, done) {
     near(i);
     const b = block();
     this.old ??= { before: snapshot(), comp: b.comp };
-    if (!done) { b.comp = move(this.old.comp, k, t ?? NaN); const p = tracks.model.parts.find(p => p.i === i); p.comp = b.comp; marks(); return tracks.paint(); }
+    if (!done) { const next = move(this.old.comp, k, t ?? NaN); if (allowed(b, next)) b.comp = next; const p = tracks.model.parts.find(p => p.i === i); p.comp = b.comp; marks(); return tracks.paint(); }
     const { before, comp } = this.old;
     this.old = null;
     if (same(comp, b.comp)) return;
@@ -557,7 +609,8 @@ function jump(t) {
 function cutHere() { const b = block(), c = decision(b); if (!c || (state !== 'idle' && state !== 'take')) return; const at = snapping ? snap(b.now.words, head) : head; selection = null; decide(current, split(c, at)); if (Number.isFinite(at)) say(`Split. ${wide.matches ? 'Click' : 'Tap'} a piece of the result, then another take.`); }
 /** The next take to the left or right. */
 function step(by) {
-  const b = block(), list = [...b.takes].reverse(), c = decision(b), now = c && list.findIndex(t => t.id === takeAt(c, selection ? Math.max(selection.from, b.now.words[0][0]) + 0.001 : head));
+  const b = block(), here = selection && linesOf(b.now).map((_, k) => k).filter(k => mid(b, k) > selection.from && mid(b, k) < selection.to);
+  const list = b.takes.filter(t => here ? t.only === undefined ? !here.some(k => stale(b, t).includes(k)) : here.includes(t.only) && !stale(b, t).length : t.only === undefined).reverse(), c = decision(b), now = c && list.findIndex(t => t.id === takeAt(c, selection ? Math.max(selection.from, b.now.words[0][0]) + 0.001 : head));
   const t = list[Math.max(0, Math.min(list.length - 1, (now ?? -1) + by))];
   if (t) tracks.act.use(current, t.id);
 }
@@ -631,10 +684,10 @@ function drawNotes() {
 function drawTakes() {
   const b = block();
   $('takes').replaceChildren(...b.takes.map(t => {
-    const used = !!decision(b)?.takes.includes(t.id), old = t.text !== b.now.text, note = [t.problem, old ? 'Other text.' : ''].filter(Boolean).join(' ');
+    const used = !!decision(b)?.takes.includes(t.id), old = stale(b, t).length > 0, note = [t.only === undefined ? '' : `Only \u201c${t.text}\u201d.`, t.problem, old ? 'Old words.' : ''].filter(Boolean).join(' ');
     const li = node('li', {}, node('button', { className: 'use', onclick: () => { selection = null; tracks.act.use(current, t.id); } },
       node('span', { className: 'name' }, `Take ${t.number}, ${secs(t.spoken)}`, ...(note ? [node('small', { textContent: note })] : [])), node('small', { className: 'pick', textContent: used ? 'In the result' : 'Use' })),
-      ...(old ? [node('button', { textContent: 'Text is right', onclick: async () => { t.text = b.now.text; t.times = t.points = b.result = null; await saveTake(t); show(true); prepare(project); } })] : []),
+      ...(old && (t.only === undefined || linesOf(b.now)[t.only]) ? [node('button', { textContent: 'It has the new words', onclick: async () => { if (t.only === undefined) { t.text = b.now.text; t.lines = b.now.lines; } else t.text = linesOf(b.now)[t.only]; t.times = t.points = b.result = null; await saveTake(t); show(true); prepare(project); } })] : []),
       dress(node('button', { className: 'play', title: 'Play', ariaLabel: `Play take ${t.number}`, onclick: () => { $('takesBox').close(); playTake(b, t); } }), 'play'),
       dress(node('button', { className: 'delete', title: 'Delete', ariaLabel: `Delete take ${t.number}`, onclick: () => deleteTake(b, t) }), 'delete'));
     li.dataset.take = t.number;
@@ -748,9 +801,13 @@ function videoClock(from, rate) {
   };
 }
 
-async function record(all = false, follow = false) {
+/** only: the number of a phrase of the first script. Then the film starts a second before it, and the take holds only that phrase. */
+async function record(all = false, follow = false, only) {
   if (state !== 'idle') return;
-  const me = session = { all, comp: comping }, i = current, [from, to] = clip(i), guided = hear && project.guide;
+  if (only !== undefined && block().first.phrases.length < 2) only = undefined;
+  const me = session = { all, comp: comping, only }, i = current, guided = hear && project.guide, b = block();
+  const ph = only === undefined ? null : wordsOf(b, { only, text: linesOf(b.now)[only] }).words, first = ph ? ph[0][0] : b.first.words[0][0], target = (ph ? ph.at(-1)[1] - first : planned(b)) / speed;
+  const to = clip(i)[1], from = ph ? Math.max(0, first - PHRASE_LEAD) : clip(i)[0];
   // Unlock the video inside the tap, for browsers that stop sound started later.
   video.muted = !guided;
   if (guided) { video.volume = 0; video.play().then(() => { if (session === me && state !== 'rec') video.pause(); }).catch(() => {}); }
@@ -766,7 +823,7 @@ async function record(all = false, follow = false) {
   say('');
   drawStrip();
   redraw();
-  timer(0, planned(block()) / speed);
+  timer(0, target);
   clearMarks();
   $('liveText').textContent = 'Take ' + nextNumber(block());
   mic.blocks = mic.blocks.slice(-20);
@@ -783,7 +840,7 @@ async function record(all = false, follow = false) {
   if (session !== me) return;
   video.volume = 1;
   video.playbackRate = speed;
-  const clock = me.clock = videoClock(from, speed), b = block(), target = planned(b) / speed, lead = (b.first.words[0][0] - from) / speed;
+  const clock = me.clock = videoClock(from, speed), lead = (first - from) / speed;
   try { await video.play(); } catch { video.muted = true; await video.play().catch(() => {}); }
   if (session !== me) return;
   Object.assign(me, { from, speed, began: clock.began });
@@ -819,7 +876,7 @@ async function finish(next, note = '') {
   const { samples, holes } = await mic.cut(zero - PRE * 1000, end);
   mic.drop();
   session = null;
-  const text = b.now.text;
+  const text = me.only === undefined ? b.now.text : linesOf(b.now)[me.only];
   if (samples.length < RATE * (PRE + 0.4)) {
     setState('idle'); show(); say((note ? note + ' ' : '') + 'Too short to keep.');
     return;
@@ -829,12 +886,15 @@ async function finish(next, note = '') {
     text, length: samples.length / RATE, speech, spoken: speech[1] - speech[0], speed: spread, pre: PRE,
     peak, level, lost: holes, processed: mic.processed, cut: !!note, made: Date.now(),
     problem: note ? `Cut off. ${note}` : holes > 1400 ? 'Some sound was lost.' : problem };
+  if (me.only !== undefined) Object.assign(take, { only: me.only, was: linesOf(b.first)[me.only], start: me.from }); else if (b.now.lines) take.lines = b.now.lines;
   take.wave = Wave.of(samples);
   take.wav = encodeWav(samples);                           // in memory only until it is stored
   b.takes.push(take);
   const back = me.comp;
   // A take that was cut off never goes into the film by itself.
-  if (!take.cut && !mixed(b) && (!b.byHand || !chosen(b))) { b.chosen = take.id; b.comp = null; }
+  let placed = false;
+  if (take.only !== undefined) { const c = decision(b); if (!take.cut && c) { history_.add(snapshot()); history_.kind = ''; b.comp = put(c, ...windowOf(b.first, take.only), take.id); b.byHand = placed = true; } }
+  else if (!take.cut && !mixed(b) && (!b.byHand || !chosen(b))) { b.chosen = take.id; b.comp = null; }
   if (back) comping = true;
   const stored = saveTake(take).then(() => {               // now there is something to keep: Firefox asks the user here
     if (!asked && saving) { asked = true; store.safety(true).then(t => { warning &&= t; }); }
@@ -848,10 +908,10 @@ async function finish(next, note = '') {
   }
   show();
   prepare(project);
-  const more = !take.cut && !decision(b)?.takes.includes(take.id) ? [node('button', { textContent: 'Use take ' + take.number, onclick: () => tracks.act.use(i, take.id) })] : [];
+  const more = placed ? [node('button', { textContent: 'Undo', onclick: () => travel('undo') })] : !take.cut && !decision(b)?.takes.includes(take.id) ? [node('button', { textContent: 'Use take ' + take.number, onclick: () => tracks.act.use(i, take.id) })] : [];
   const keep = PHONE && saving && !take.cut && warning && (warning !== TIP || !remember('voiceboothTold')) ? warning : '';
   if (keep) { warning = ''; remember('voiceboothTold', 1); }
-  say([take.problem, more.length ? mixed(b) ? 'The result has not changed.' : chosen(b) ? `Take ${chosen(b).number} is still used.` : '' : '', tip || keep].filter(Boolean).join(' '), ...more);
+  say([take.problem, placed ? `Take ${take.number} is in the result.` : more.length ? mixed(b) ? 'The result has not changed.' : chosen(b) ? `Take ${chosen(b).number} is still used.` : '' : '', tip || keep].filter(Boolean).join(' '), ...more);
   tip = '';
   teach();
   await stored;
@@ -894,7 +954,7 @@ async function deleteTake(b, t) {
   if (!b.takes.includes(t)) return;
   const at = b.takes.indexOf(t), before = [b.chosen, b.byHand, b.comp];
   b.takes.splice(at, 1);
-  if (b.chosen === t.id) { b.chosen = b.takes.findLast(x => !x.cut)?.id ?? null; b.byHand = false; }
+  if (b.chosen === t.id) { b.chosen = b.takes.findLast(full)?.id ?? null; b.byHand = false; }
   b.comp = without(b.comp, id => b.takes.some(x => x.id === id), b.chosen);
   store.removeTake(t.id).catch(() => {});
   saveState();
@@ -964,7 +1024,7 @@ async function playTake(b, t) {
   player.unlock();
   stayAwake();
   say('');
-  const me = session = { take: t.id }, [from, to] = clip(current), words = wordsOf(b, t);
+  const me = session = { take: t.id }, to = clip(current)[1], from = t.start ?? clip(current)[0], words = t.only === undefined ? wordsOf(b, t) : b.now;
   $('liveText').textContent = 'Take ' + t.number;
   setState('take');
   const wav = await soundOf(t).catch(() => null);
@@ -974,7 +1034,7 @@ async function playTake(b, t) {
   player.play(samples, s => {
     const at = from + (s - t.pre) * t.speed;
     return s < t.pre ? { at: from, rate: 0 } : at >= to ? { at: to, rate: 0 } : { at, rate: t.speed };
-  }, s => { const f = from + (s - t.pre) * t.speed; if (words.words.length === spans.length) highlight(words, f); if (tracks.drag?.kind !== 'head') tracks.moveHead(head = Math.max(from, Math.min(to, f)), true); timer(Math.max(0, Math.min(s, t.speech[1]) - t.speech[0]), planned(b)); }, () => { head = from; halt(); jump(from); });
+  }, s => { const f = from + (s - t.pre) * t.speed; if (words.words.length === spans.length) highlight(words, f); if (tracks.drag?.kind !== 'head') tracks.moveHead(head = Math.max(from, Math.min(to, f)), true); timer(Math.max(0, Math.min(s, t.speech[1]) - t.speech[0]), t.only === undefined ? planned(b) : t.spoken); }, () => { head = from; halt(); jump(from); });
 }
 
 async function hearGuide() {
@@ -1016,9 +1076,9 @@ async function heard(b, t) {
 }
 async function wordTimes(b, t, samples, shown) {
   const w = shown.words, through = points => w.map(([a, z]) => { const s = toTake(points, a); return [s, Math.max(s + 0.02, toTake(points, z))]; });
-  const guide = t.text === b.first.text && await guideSamples();
+  const guide = t.text === (t.only === undefined ? b.first.text : t.was) && await guideSamples();
   if (guide) return through(match(guide, [w[0][0], w.at(-1)[1]], samples, t.speech));
-  const first = b.takes.find(x => x.text === t.text && !x.cut) || t;
+  const first = b.takes.find(x => x.text === t.text && x.only === t.only && !x.cut) || t;
   if (first === t) return align(analyse(samples).runs, shown);
   const other = await heard(b, first), points = match(other.samples, other.speech, samples, t.speech);
   return other.words.map(([a, z]) => { const s = toTake(points, a); return [s, Math.max(s + 0.02, toTake(points, z))]; });
@@ -1035,7 +1095,11 @@ async function resultOf(b) {
   return value;
 }
 
-const textOf = result => result.words.map(w => w[2]).join(' ');
+/** The words that are heard, as a text for each phrase: pieces of takes with old and new words may be mixed. */
+function asHeard(b, result) {
+  const lines = b.first.phrases.map((_, k) => { const [from, to] = windowOf(b.first, k); return result.words.filter((_, i) => result.film[i] >= from && result.film[i] < to).map(w => w[2]).join(' '); });
+  return relay(b.first, lines);
+}
 
 /* ---------- The whole film ---------- */
 
@@ -1056,11 +1120,11 @@ async function buildReel() {
   async function part(b, i) {
     const t = await resultOf(b), w = b.first.words;
     const base = { gap: gapBefore(i), planned: planned(b) };
-    if (t) return { ...base, samples: t.samples, speech: t.speech, text: textOf(t) };
+    if (t) return { ...base, samples: t.samples, speech: t.speech, shown: asHeard(b, t) };
     if (guide) return { ...base, samples: guide, speech: [w[0][0], w.at(-1)[1]] };
     return { ...base, speech: null };
   }
-  const { samples, at } = join(parts, tail()), shown = project.blocks.map((b, i) => wordsOf(b, parts[i].text === undefined ? chosen(b) : parts[i]));
+  const { samples, at } = join(parts, tail()), shown = project.blocks.map((b, i) => parts[i].shown || wordsOf(b, chosen(b)));
   // Points that tie the new time to the film: speech starts and ends, straight lines between.
   const ties = [[0, 0], ...at.flatMap(([a, z], i) => { const w = project.blocks[i].first.words; return [[a, w[0][0]], [z, w.at(-1)[1]]]; }), [samples.length / RATE, project.length]];
   const map = s => {
@@ -1128,7 +1192,8 @@ function openExport() {
   if (state !== 'idle') return;
   sleepMic();
   const missing = project.blocks.map((b, i) => done(b) ? 0 : i + 1).filter(Boolean);
-  const lines = project.blocks.map((b, i) => { const t = mixed(b) ? null : chosen(b); return !t ? '' : t.problem ? `Part ${i + 1}: ${t.problem}` : t.text !== b.now.text ? `Part ${i + 1} was recorded with other text.` : ''; }).filter(Boolean);
+  const lines = project.blocks.map((b, i) => { const t = mixed(b) ? null : chosen(b); return !t ? '' : t.problem ? `Part ${i + 1}: ${t.problem}` : ''; }).filter(Boolean);
+  project.blocks.forEach((b, i) => { const n = behind(b).length; if (n) lines.push(`Part ${i + 1}: ${n === 1 ? 'one phrase has' : n + ' phrases have'} the old words.`); });
   if (missing.length) lines.unshift(missing.length > 1 ? `Parts ${missing.join(', ')} have no take.` : `Part ${missing[0]} has no take.`);
   $('exportList').replaceChildren(...lines.map(textContent => node('li', { textContent })));
   $('exportDone').textContent = '';
@@ -1146,12 +1211,12 @@ export async function makeZip() {
     picture_starts: t.pre, peak_db: r(t.peak), level_db: r(t.level), lost_samples: t.lost, cut_off: !!t.cut, voice_processing: t.processed ?? null, problem: t.problem, recorded: new Date(t.made).toISOString() });
   const blocks = [];
   for (const [i, b] of project.blocks.entries()) {
-    const c = mixed(b), t = c ? null : chosen(b), sound = await resultOf(b), w = sound ? wordsOf(b, { text: textOf(sound) }) : b.now;
+    const c = mixed(b), t = c ? null : chosen(b), sound = await resultOf(b), w = sound ? asHeard(b, sound) : b.now;
     const plan0 = w.words[0][0], raw = new Map(), other = b.takes.filter(x => x !== t).map(x => {
       const file = `other-takes/block-${two(i + 1)}-take-${two(x.number)}.wav`;
       files.push([file, () => soundOf(x)]);
       raw.set(x.id, file);
-      return { ...about(x, file), text: x.text };
+      return { ...about(x, file), text: x.text, ...(x.only === undefined ? {} : { phrase: x.only + 1, film_starts: r(x.start) }) };
     });
     const file = `chosen/block-${two(i + 1)}.wav`;
     let take = null;
@@ -1166,12 +1231,13 @@ export async function makeZip() {
     }
     // Rough times inside the take, from its pauses.
     const words = sound ? sound.words.map(([s, e, x]) => [r(s), r(e), x]) : w.words.map(([s, e, x]) => [r(s - plan0), r(e - plan0), x]);
-    blocks.push({ number: i + 1, text: w.text, original_text: b.first.text, changed: w.text !== b.first.text, planned: r(planned(b)), gap_before: r(gapBefore(i)),
+    const was = linesOf(b.first), now = linesOf(b.now), said = sound && linesOf(w), changes = was.flatMap((original, k) => now[k] === original && (!said || said[k] === original) ? [] : [{ phrase: k + 1, original, text: now[k], recorded: !!said && alike(said[k], now[k]), ...(said && !alike(said[k], now[k]) ? { heard: said[k] } : {}) }]);
+    blocks.push({ number: i + 1, text: w.text, original_text: b.first.text, changed: w.text !== b.first.text, changes, planned: r(planned(b)), gap_before: r(gapBefore(i)),
       film: [r(plan0), r(w.words.at(-1)[1])], take, phrases: phraseList({ ...w, words }).map(p => ({ text: p.text, start: p.start, end: p.end })), words, other_takes: other });
   }
   const old = project.old.map((t, i) => { const file = `other-takes/old-script-${two(i + 1)}.wav`; files.push([file, () => soundOf(t)]); return { ...about(t, file), text: t.text }; });
   const info = { format: 'voicebooth-takes', version: 1, project: project.id, title: project.title, exported: new Date().toISOString(),
-    sample_rate: RATE, text: blocks.map(b => b.text).join('\n\n'), film_length: project.length, tail: r(tail()), blocks, old_script_takes: old };
+    sample_rate: RATE, text: blocks.map(b => b.text).join('\n\n'), film_length: project.length, film_fixed: !!project.film_fixed, tail: r(tail()), blocks, old_script_takes: old };
   return writeZip([['voicebooth.json', JSON.stringify(info, null, 1)], ...files]);
 }
 
@@ -1223,12 +1289,116 @@ $('edit').onclick = () => { $('editText').value = block().now.text; $('editReset
 $('editor').querySelector('form').onsubmit = () => {
   const b = block(), text = tidy($('editText').value);
   if (!text || text === b.now.text) return;
-  b.now = reword(b.first, text);
-  saveState();
-  show();
-  say(b.takes.length ? 'Text changed. Record this part again.' : '');
+  setWords(b, reword(b.first, text));
 };
+function setWords(b, now) {
+  if (now === b.now) return false;
+  history_.add(snapshot()); history_.kind = '';
+  b.now = now;
+  saveState();
+  show(true);
+  const n = behind(b).length;
+  say(n ? `Changed. The takes have the old words${n > 1 ? ` in ${n} phrases` : ''}.` : '');
+  return true;
+}
 $('editReset').onclick = () => { $('editText').value = block().first.text; };
+
+/* ---------- One phrase with other words ---------- */
+
+let change = null;                                         // {b, k, full}: the phrase that is open for writing
+const STATES = { fits: 'fits', tight: 'tight: speak a little faster', long: 'too long' };
+/** Length of each phrase in the takes, for the estimate. */
+function spokenLines(b) {
+  const c = decision(b);
+  return b.takes.filter(t => t.times && !t.cut).flatMap(t => {
+    const w = wordsOf(b, t), all = linesOf(w), out = new Map();
+    if (t.times.length !== w.words.length) return [];
+    w.phrases.forEach((from, i) => { const k = homeOf(w, i), to = (w.phrases[i + 1] ?? w.words.length) - 1, x = out.get(k); out.set(k, { from: x?.from ?? t.times[from][0], to: t.times[to][1], after: t.times[to + 1]?.[0] }); });
+    return [...out].map(([k, x]) => ({ k, text: t.only === undefined ? all[k] : t.text, length: x.to - x.from, pause: x.after === undefined ? 0.4 : x.after - x.to, used: !!c && takeAt(c, mid(b, k)) === t.id }));
+  });
+}
+function verdicts(b, lines) {
+  const i = project.blocks.indexOf(b), list = phraseList(b.first), after = i + 1 < project.blocks.length ? gapBefore(i + 1) : tail();
+  return judge({ film: list.map((p, k) => ({ text: p.text, length: p.end - p.start, pause: list[k + 1] ? list[k + 1].start - p.end : after })), lines, heard: change.heard, others: change.others,
+    sure: !!project.guide || !!project.timed, fixed: !!project.film_fixed });
+}
+function openChange(at) {
+  const b = block();
+  if (change) closeChange(true);
+  // The phrase that was named, else the chosen one, else the one at the playhead.
+  const rows = phraseList(b.now), g = gapsOf(b.now.words), p = at ?? Math.max(0, rows.findLastIndex((p, k) => !k || g[p.from - 1] <= (selection ? Math.max(selection.from, 0) + 0.01 : head)));
+  const k = homeOf(b.now, p);
+  change = { b, k, heard: spokenLines(b), others: project.blocks.filter(x => x !== b).flatMap(spokenLines) };
+  const whole = b.first.phrases.length < 2;
+  selection = whole ? null : { from: windowOf(b.first, k)[0], to: windowOf(b.first, k)[1] };
+  say('');
+  $('changeText').value = linesOf(b.now)[k];
+  $('changeRecord').hidden = !whole && !b.takes.some(full);
+  $('change').hidden = false;
+  mark();
+  weighChange();
+  placeChange();
+  $('changeText').focus({ preventScroll: true });
+  if (wide.matches) $('changeText').select();
+}
+/** Bar and numbers, at every key. */
+function weighChange() {
+  const { b, k } = change, text = tidy($('changeText').value), lines = linesOf(b.now).map((x, i) => i === k ? text : x), v = verdicts(b, lines), one = v.phrases[k], all = v.part, first = linesOf(b.first)[k];
+  const long = project.film_fixed ? 'too long for the film' : 'too long', name = x => x.state === 'long' ? long : STATES[x.state];
+  $('change').dataset.fit = one.state;
+  $('gauge').style.setProperty('--need', Math.min(1, one.ratio / 1.5));
+  $('changeFit').replaceChildren(text ? `${one.syl} of ${one.room} syllables, ` : 'This phrase is left out', ...(text ? [node('strong', { textContent: name(one) })] : []));
+  $('changePart').textContent = b.first.phrases.length > 1 ? `Whole part: ${all.syl} of ${all.room}, ${name(all)}` : '';
+  $('changeWas').hidden = text === first;
+  $('changeWas').title = `Back to \u201c${first}\u201d`;
+  const box = $('changeText'); box.style.height = 'auto'; box.style.height = Math.min(box.scrollHeight + 2, wide.matches ? 160 : 118) + 'px';
+}
+/** On a computer it lies over the phrase, on a phone at the top, where the keyboard does not reach. */
+function placeChange() {
+  const e = $('change');
+  if (!change) return;
+  if (!project || change.b !== block() || state !== 'idle') return closeChange(false);
+  const on = wide.matches, home = $(on ? 'sheet' : 'booth');
+  if (e.parentNode !== home) { const at = document.activeElement === $('changeText'); home.append(e); if (at) $('changeText').focus({ preventScroll: true }); }
+  if (!on) { e.style.cssText = ''; return; }
+  const row = tracks.rows.find(r => r.block === current && r.home === change.k), y = row ? parseFloat(row.style.top) : 0;
+  Object.assign(e.style, { left: tracks.text.style.left, width: Math.min(540, tracks.roll.clientWidth - parseFloat(tracks.text.style.left) - 4) + 'px' });
+  $('changeText').style.width = tracks.script + 'px';
+  e.style.top = Math.max(0, Math.min(y, $('sheet').offsetHeight - e.offsetHeight)) + 'px';
+  const roll = $('roll'), top = parseFloat(e.style.top); if (top < roll.scrollTop) roll.scrollTop = top; else if (top + e.offsetHeight > roll.scrollTop + roll.clientHeight) roll.scrollTop = top + e.offsetHeight - roll.clientHeight;
+}
+/** Returns the number of the phrase, or -1 if it cannot stay like this. */
+function closeChange(keep) {
+  if (!change) return -1;
+  const { b, k } = change, text = tidy($('changeText').value), lines = linesOf(b.now).map((x, i) => i === k ? text : x);
+  change = null;
+  $('change').hidden = true;
+  if (document.activeElement === $('changeText')) $('changeText').blur();
+  if (!keep || lines[k] === linesOf(b.now)[k]) return k;
+  if (!lines.some(Boolean)) { say('A part needs some words.'); return -1; }
+  if (setWords(b, relay(b.first, lines)) && text && behind(b).includes(k)) $('message').append(node('button', { textContent: 'Record phrase', onclick: () => recordPhrase(k) }));
+  return k;
+}
+function recordPhrase(k) {
+  const b = block();
+  if (state !== 'idle' || !linesOf(b.now)[k]) return;
+  if (b.first.phrases.length > 1 && !(decision(b) && b.takes.some(full))) return say('Record the whole part first.');
+  record(false, false, k);
+}
+$('change').onsubmit = e => { e.preventDefault(); closeChange(true); };
+$('changeText').oninput = () => { weighChange(); placeChange(); };
+$('changeText').onkeydown = e => {
+  if (e.isComposing) return;
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeChange(false); }
+  else if (e.key === 'Enter') { e.preventDefault(); if (e.ctrlKey || e.metaKey) $('changeRecord').click(); else closeChange(true); }
+};
+// On a phone on its side a message lies over the words: a tap on it takes it away.
+$('message').onclick = e => { if (e.target === $('message') && !wide.matches) say(''); };
+$('changeCancel').onclick = () => closeChange(false);
+$('changeWas').onclick = () => { $('changeText').value = linesOf(change.b.first)[change.k]; weighChange(); placeChange(); $('changeText').focus(); };
+$('changeRecord').onclick = () => { const k = closeChange(true); if (k >= 0) recordPhrase(k); };
+// A click anywhere else keeps the words, like leaving a cell of a table.
+addEventListener('click', e => { if (change && !e.target.closest?.('#change')) closeChange(true); }, true);
 
 /* ---------- Buttons and keys ---------- */
 
@@ -1239,7 +1409,7 @@ function main() {
   else if (state !== 'busy') halt();
 }
 $('record').onclick = main;
-$('listen').onclick = () => { const b = block(), t = best(b); if (state === 'rec' || state === 'count') quit(); else if (state === 'film') halt(); else if (t && mode() === 'read') playTake(b, b.takes.at(-1)); else if (t) playResult(); else hearGuide(); };
+$('listen').onclick = () => { const b = block(), t = best(b); if (state === 'rec' || state === 'count') quit(); else if (state === 'film') halt(); else if (t && mode() === 'read' && b.takes.at(-1).only === undefined) playTake(b, b.takes.at(-1)); else if (t) playResult(); else hearGuide(); };
 $('next').onclick = () => {
   if (state === 'film') { halt(); openExport(); } else if (state === 'rec') finish(true); else if (project.blocks.every(done)) openFilm(); else go(done(block()) ? open_() : current + 1);
 };
@@ -1264,7 +1434,7 @@ $('toRecord').onclick = () => setComping(false);
 // A swipe sideways does the same. Not from the very edge, that is the way back of the phone. The lanes come first while they can move.
 {
   let from = null;
-  $('booth').addEventListener('pointerdown', e => { from = e.pointerType === 'touch' && e.isPrimary && e.clientX > 24 && e.clientX < innerWidth - 24 && !e.target.closest('#now, #foot') ? e : null; });
+  $('booth').addEventListener('pointerdown', e => { from = e.pointerType === 'touch' && e.isPrimary && e.clientX > 24 && e.clientX < innerWidth - 24 && !e.target.closest('#now, #foot, #change') ? e : null; });
   $('booth').addEventListener('pointercancel', () => { from = null; });
   addEventListener('pointerup', e => {
     if (!from || e.pointerId !== from.pointerId) return;
@@ -1303,9 +1473,10 @@ function settings() {
   $('speed').value = Math.round(speed * 100);
   $('speedText').textContent = Math.round(speed * 100) + '%';
   $('hear').checked = hear;
+  $('fixed').checked = !!project.film_fixed;
 }
 $('more').onclick = () => { settings(); box('menu'); };
-$('editOpen').onclick = () => $('edit').click();
+$('editOpen').onclick = $('editHere').onclick = () => tracks.act.rewrite(current);
 /** A row of the menu closes it first. */
 const row = (id, run) => { $(id).addEventListener('click', () => { $('menu').close(); run(); }); };
 row('guide', hearGuide);
@@ -1320,13 +1491,14 @@ $('export').addEventListener('close', () => { zip = null; });
 $('micSelect').onchange = async e => { await startMic(e.target.value); sleepMic(); buttons(); };
 $('speed').oninput = e => { speed = e.target.value / 100; $('speedText').textContent = e.target.value + '%'; rest(); };
 $('speed').onchange = saveState;
+$('fixed').onchange = e => { project.film_fixed = e.target.checked; saveState(); };
 $('hear').onchange = e => { hear = e.target.checked; };
 $('low').checked = remember('voiceboothLow') === '1';
 $('low').onchange = e => { remember('voiceboothLow', e.target.checked ? '1' : ''); place(); };
 document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => b.closest('dialog').close(); });
 document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e => { if (e.target === d && !d.querySelector('textarea')) { const r = d.getBoundingClientRect(); if (e.clientY < r.top || e.clientX < r.left || e.clientX > r.right || e.clientY > r.bottom) d.close(); } }));
 
-for (const id of ['hear', 'micSelect']) $(id).addEventListener('change', () => $(id).blur());      // so that Space records again
+for (const id of ['hear', 'fixed', 'micSelect']) $(id).addEventListener('change', () => $(id).blur());      // so that Space records again
 row('erase', () => {
   const n = project.blocks.reduce((x, b) => x + b.takes.length, project.old.length);
   $('confirmText').textContent = n === 1 ? 'Delete the take?' : `Delete all ${n} takes?`;
@@ -1345,9 +1517,9 @@ $('leave').onclick = () => { if (state !== 'busy') history.back(); };
 addEventListener('popstate', () => {
   if (body.dataset.view !== 'booth') { if (history.state?.booth) history.back(); return; }
   const box = document.querySelector('dialog[open]');
-  if (box || state !== 'idle' || comping) {
+  if (box || change || state !== 'idle' || comping) {
     history.pushState({ booth: true }, '');
-    if (box) box.close(); else if (state === 'idle') setComping(false); else if (state === 'rec') finish(false, 'You went back.'); else if (state !== 'busy') halt();
+    if (box) box.close(); else if (change) closeChange(false); else if (state === 'idle') setComping(false); else if (state === 'rec') finish(false, 'You went back.'); else if (state !== 'busy') halt();
     return;
   }
   mic.close();
@@ -1379,6 +1551,8 @@ addEventListener('keydown', e => {
   else if (edit && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); }
   else if (edit && /^[1-9]$/.test(e.key)) { const t = block().takes.find(t => t.number === +e.key); if (t) tracks.act.use(current, t.id); }
   else if (edit && e.key === 'c') cutHere();
+  else if (edit && e.key === 'e') { e.preventDefault(); tracks.act.rewrite(current); }
+  else if (edit && e.key === 'r' && selection && state === 'idle') { const b = block(), k = linesOf(b.now).findIndex((_, k) => mid(b, k) > selection.from && mid(b, k) < selection.to); if (k >= 0) recordPhrase(k); }
   else if (edit && (e.key === '+' || e.key === '=')) $('zoomIn').click();
   else if (edit && e.key === '-') $('zoomOut').click();
   else if (e.key === 'p' && (state === 'idle' || state === 'take' || state === 'guide')) { if (state === 'idle') { if (!$('listen').disabled) $('listen').click(); } else halt(); }

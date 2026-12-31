@@ -37,7 +37,7 @@ test('record, retake, edit, reload, preview, export, import', { timeout: 120000 
 
   // Block 2 with changed words. A space typed in the editor must not record.
   await page.keyboard.press('ArrowDown');
-  await page.click('#editOpen');
+  await menu(page, 'edit');
   await page.fill('#editText', 'Halfway over it meets a yellow sponge, which is large and not in');
   await page.keyboard.press('End'); await page.keyboard.type(' any hurry.');
   await page.click('#editSave');

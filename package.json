@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "scripts": { "test": "node --test tests/unit.test.js tests/tracks.test.js tests/comp.test.js tests/hands.test.js tests/open.test.js tests/wide.test.js tests/tools.test.js tests/record.test.js tests/sync.test.js tests/phone.test.js tests/interrupt.test.js tests/webkit.test.js tests/firefox.test.js" },
+  "scripts": { "test": "node --test tests/unit.test.js tests/tracks.test.js tests/comp.test.js tests/hands.test.js tests/rewrite.test.js tests/open.test.js tests/wide.test.js tests/tools.test.js tests/record.test.js tests/sync.test.js tests/phone.test.js tests/interrupt.test.js tests/webkit.test.js tests/firefox.test.js" },
   "devDependencies": { "playwright-core": "^1.66.0" }
 }

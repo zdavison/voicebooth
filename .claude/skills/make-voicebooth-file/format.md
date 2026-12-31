@@ -15,6 +15,7 @@ Paths are relative to this file. Only `script` is needed. The command line has t
 | `sheet` | Reading sheet in Markdown, see SKILL.md. |
 | `hints` | Instead of a sheet: a list of directions, one for each part. No stress and no breaths then. |
 | `say_as` | `{"Dr. Lee": "doctor LEE"}`, in addition to the names in the sheet. |
+| `film_fixed` | `true` if the film is finished and cannot get longer. Then the page measures new words against the film, not against the voice. Default `false`. |
 | `title`, `id`, `out` | Name on the screen; name in the browser (default: from the title); the new file. |
 
 Which times are used: `timings`, else `starts`, else the pauses of `guide`, else the text length over the film, else the text length at `wpm`.
@@ -54,6 +55,7 @@ A zip (entries stored or deflated) with `project.json` and one video. The guide 
 - `breaths`: the breath comes before this word. `stress`: underlined words. Both are word numbers.
 - `hint`, `say`, `breaths`, `stress` may be empty. `say` pairs are shown only if the words are in the text.
 - `timed` is true if word times were given, false if they were estimated.
+- `film_fixed` (optional, default `false`): the film is finished, so new words must fit its times. The reader can change it in the menu.
 - `length` is the length of the video, within 0.3 s.
 
 The video for every phone: H.264, 8-bit 4:2:0 (`yuv420p`), AAC sound, 540 on the short side is enough and 1080 is the most, a key frame twice a second (`-g 12`) so that jumping to a part is quick, `+faststart`. Upright, square and wide films all work. The whole file: at most 40 MB, because a phone holds it in memory; under 15 MB is better. If the film has its own captions, they should be in the lower half: the page puts the words on the upper part.

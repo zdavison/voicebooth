@@ -147,6 +147,31 @@ button.phrase[aria-pressed=true] { background: var(--text); color: var(--bg); bo
 body:not(.wide) #tracks[data-mode=read] #lanes .lane { height: 18px; }
 .wide #tracks[data-mode=read] #laneHead { display: none; }
 
+/* A phrase with other words */
+.phrase[role=button] { cursor: pointer; }
+.phrase.aside { opacity: .38; }
+button.phrase.behind::after { content: "old words"; margin-left: auto; align-self: flex-end; padding: 0 4px; border: 1px solid; font-size: 12px; line-height: 16px; font-weight: 500; }
+#change { position: absolute; z-index: 6; top: 0; left: 0; right: 0; padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 10px max(10px, env(safe-area-inset-left)); background: var(--panel); border-bottom: 1px solid var(--text); user-select: text; -webkit-user-select: text; }
+#changeText { margin: 0 0 8px; padding: 8px; font-size: 21px; font-weight: 500; line-height: 1.22; resize: none; border-color: var(--text); }
+#gauge { position: relative; height: 14px; background: var(--line); overflow: hidden; }
+#gauge i { position: absolute; inset: 0 auto 0 0; width: calc(var(--need, 0) * 100%); background: var(--text); }
+#gauge b { position: absolute; top: 0; bottom: 0; left: 66.667%; right: 0; border-left: 2px solid var(--bg); box-shadow: -2px 0 0 var(--text); }
+#change[data-fit=tight] #gauge b { background: repeating-linear-gradient(90deg, transparent 0 3px, var(--panel) 3px 6px); }
+#change[data-fit=long] #gauge i { background: linear-gradient(90deg, var(--text) calc(66.667% / var(--need)), var(--bad) 0); }
+#changeFit { margin-top: 6px; }
+#changePart { color: var(--soft); font-size: 14px; min-height: 1.35em; }
+#changeKeys { display: flex; gap: 6px; margin-top: 8px; }
+#changeKeys button { padding: 0 10px; }
+#changeSave { margin-left: auto; font-weight: 600; }
+#changeRecord { border-color: var(--rec); }
+#changeRecord svg { width: 14px; height: 14px; color: var(--rec); }
+.wide #change { right: auto; display: flex; gap: 10px; padding: 6px; border: 1px solid var(--text); }
+.wide #changeText { flex: none; margin: 0; padding: 4px 6px; font-size: 20px; }
+.wide #changeSide { flex: 1; min-width: 0; }
+.wide #editHere { display: none; }
+@media (max-width: 380px) { .comp .zoom { display: none; } }
+@media (max-height: 500px) and (orientation: landscape) { #change { display: grid; grid-template-columns: 1fr 300px; gap: 10px; } #changeText { margin: 0; } }
+
 /* The words over the film */
 #tracks.flow { background: rgb(8 17 32 / .8); }
 #tracks.flow #laneHead, #tracks.flow #wave, #tracks.flow #now { display: none; }

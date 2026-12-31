@@ -1,6 +1,7 @@
 // The tracks: time runs down. A ruler, the script, and one lane for the result, each take and the guide voice.
 // It draws what app.js gives it in `model` and reports what the user does. It keeps no decisions of its own.
-import { toTake, toFilm, pieces, snap, gapsOf } from './comp.js?v=10';
+import { toTake, toFilm, pieces, snap, gapsOf } from './comp.js?v=11';
+import { homeOf } from './text.js?v=11';
 
 const css = getComputedStyle(document.documentElement), colour = name => css.getPropertyValue('--' + name).trim();
 export const tint = number => 't' + ((number - 1) % 5 + 1);
@@ -9,7 +10,7 @@ const EDGE = 6;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
 export class Tracks {
-  /** act: {seek(t, done), use(part, id), put(part, from, to, id), cut(part, k, t, done), select(part, from, to), guide(), phrase(part, k)} */
+  /** act: {seek(t, done), use(part, id), put(part, from, to, id), cut(part, k, t, done), select(part, from, to), guide(), phrase(part, k), rewrite(part, k)} */
   constructor(root, act) {
     Object.assign(this, { root, act, zoom: 1, pan: 0, head: 0, model: null, cols: [], knots: [[0, 0], [1, 1]], drag: null });
     this.roll = root.querySelector('#roll'); this.sheet = root.querySelector('#sheet'); this.canvas = root.querySelector('canvas');
@@ -36,7 +37,10 @@ export class Tracks {
     for (const p of model.parts) { const gaps = gapsOf(p.film); p.phrases.forEach((ph, k) => {
       ph.edge = k ? gaps[ph.from - 1] : ph.start;          // rows change where a cut can be
       const row = el(model.mode === 'edit' ? 'button' : 'div', { className: 'phrase' });
-      if (model.mode === 'edit') { row.type = 'button'; row.onclick = () => this.act.phrase(p.i, k); }
+      row.home = homeOf(p, k);
+      if (model.mode === 'edit') { row.type = 'button'; row.onclick = () => this.act.phrase(p.i, k); row.ondblclick = () => this.act.rewrite(p.i, k); }
+      else if (model.mode === 'read') { row.setAttribute('role', 'button'); row.tabIndex = 0; row.title = 'Rewrite'; row.onclick = () => this.act.rewrite(p.i, k); row.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); row.onclick(); } }; }
+      else if (model.only !== undefined && row.home !== model.only) row.classList.add('aside');
       if (!k && model.parts.length > 1) row.append(el('b', { className: 'nr', textContent: p.i + 1 }));
       p.film.slice(ph.from, ph.to).forEach(([, , w], n) => {
         const i = ph.from + n, s = el('span', { textContent: w, className: p.stress.includes(i) ? 'stress' : '' });
@@ -174,7 +178,7 @@ export class Tracks {
       else {
         const t = p?.takes[c.k];
         if (!t) continue;
-        e = el('button', { className: 'lane take ' + tint(t.number) + (c.w < 66 ? ' slim' : ''), onclick: () => this.act.use(p.i, t.id) }, ...name('Take ' + t.number, t.note || t.length, t.note));
+        e = el('button', { className: 'lane take ' + tint(t.number) + (c.w < 66 ? ' slim' : ''), onclick: () => this.act.use(p.i, t.id) }, ...name('Take ' + t.number, t.note || t.length, t.note && t.note !== 'old words'));
         const right = c.x + c.w > this.takesX + this.takesW + 2, left = c.x < this.takesX - 2;
         if (right || left) {                               // half in sight: how many more there are
           const n = this.cols.filter(k => k.kind === 'take' && (right ? k.x + k.w > this.takesX + this.takesW + 2 : k.x < this.takesX - 2)).length;
@@ -241,8 +245,11 @@ export class Tracks {
     }
   }
   /** Film time to the time inside a sound. */
-  way(p, t) { return t.points?.length > 1 ? x => toTake(t.points, x) : x => t.speech[0] + (x - p.film[0][0]) / (p.film.at(-1)[1] - p.film[0][0]) * (t.speech[1] - t.speech[0]); }
+  points(t) { return t.points?.length > 1 ? t.points : [[t.film[0][0], t.speech[0]], [t.film.at(-1)[1], t.speech[1]]]; }
+  way(t) { const points = this.points(t); return x => toTake(points, x); }
   drawLane(g, C, c, p, a, z, top, dpr, since = 0) {
+    const lone = c.kind === 'take' ? p.takes[c.k]?.only : c.kind === 'last' ? p.takes[0]?.only : null;
+    if (lone) { a = Math.max(a, this.y(Math.max(p.from, lone[0])) - top); z = Math.min(z, this.y(Math.min(p.to, lone[1])) - top); if (z <= a) return; }      // a take of one phrase
     const m = this.model, x = c.x, w = c.w, own = c.kind === 'result' && m.mode === 'edit' ? (w > 100 ? 46 : 13) : 0;       // the names of the takes have their own strip
     const mid = x + own + (w - own) / 2, half = (w - own) / 2 - (w > 60 ? 5 : 3);
     g.fillStyle = C.lane; g.fillRect(x, a, w, z - a);
@@ -274,8 +281,8 @@ export class Tracks {
     };
     const faults = (t, way, from, to) => {                 // marks at both edges
       g.fillStyle = C.bad;
-      for (const [f, e] of t.wave.tooLoud) { const s = this.y(toFilm(t.points || [[p.film[0][0], t.speech[0]], [p.film.at(-1)[1], t.speech[1]]], f)) - top, n = this.y(toFilm(t.points || [[p.film[0][0], t.speech[0]], [p.film.at(-1)[1], t.speech[1]]], e)) - top; if (s < from - 1 || n > to + 1 || n < a || s > z) continue; g.fillRect(x, s - 2, 3, Math.max(4, n - s + 4)); g.fillRect(x + w - 3, s - 2, 3, Math.max(4, n - s + 4)); }
-      if (t.cut) { const y = this.y(toFilm(t.points || [[p.film[0][0], t.speech[0]], [p.film.at(-1)[1], t.speech[1]]], t.wave.length)) - top; if (y > from && y < to) g.fillRect(x + 2, Math.min(z - 2, y), w - 4, 2); }
+      for (const [f, e] of t.wave.tooLoud) { const s = this.y(toFilm(this.points(t), f)) - top, n = this.y(toFilm(this.points(t), e)) - top; if (s < from - 1 || n > to + 1 || n < a || s > z) continue; g.fillRect(x, s - 2, 3, Math.max(4, n - s + 4)); g.fillRect(x + w - 3, s - 2, 3, Math.max(4, n - s + 4)); }
+      if (t.cut) { const y = this.y(toFilm(this.points(t), t.wave.length)) - top; if (y > from && y < to) g.fillRect(x + 2, Math.min(z - 2, y), w - 4, 2); }
     };
     if (c.kind === 'live') {
       const l = m.live;
@@ -284,7 +291,7 @@ export class Tracks {
     } else if (c.kind === 'guide') { if (m.guide) wave(m.guide, () => C.rest, a, z, t => t); }
     else if (lane) {
       if (!lane.wave) return;
-      const way = this.way(p, lane), loud = lane.wave.tooLoud;
+      const way = this.way(lane), loud = lane.wave.tooLoud;
       const hot = t => loud.some(([f, e]) => t >= f && t <= e + 0.004);
       let y = a;
       for (const q of [...mine.map(q => span(q.from, q.to)), [z, z]]) {
@@ -295,9 +302,20 @@ export class Tracks {
       faults(lane, way, a, z);
     } else for (const q of list) {
       if (!q.t.wave) continue;
-      const way = this.way(p, q.t), [s, e] = span(q.from, q.to), loud = q.t.wave.tooLoud;
+      const way = this.way(q.t), [s, e] = span(q.from, q.to), loud = q.t.wave.tooLoud;
       wave(q.t.wave, t => loud.some(([f, n]) => t >= f && t <= n + 0.004) ? C.bad : C[tint(q.t.number)], s, e, way);
       faults(q.t, way, s, e);
+    }
+    // Old words: thin slanted lines, and the words where there is room.
+    if (m.mode === 'edit' && c.kind !== 'guide') for (const q of lane ? [{ from: -Infinity, to: Infinity, t: lane }] : list) for (const [f, e] of q.t.stale) {
+      const [s, n] = span(Math.max(f, q.from), Math.min(e, q.to));
+      if (n - s < 2) continue;
+      g.save(); g.beginPath(); g.rect(x + own, s, w - own, n - s); g.clip();
+      g.globalAlpha = 0.6; g.strokeStyle = C.soft; g.lineWidth = 1; g.beginPath();
+      const y0 = this.y(f === -Infinity ? p.from : f) - top; for (let y = y0 - w; y < n + w; y += 9) if (y + w > s && y - w < n) { g.moveTo(x, y + w); g.lineTo(x + w, y); }
+      g.stroke(); g.globalAlpha = 1;
+      if (n - s > 24 && w - own > 56) { g.font = `500 12px ${colour('font')}`; g.textBaseline = 'bottom'; g.fillStyle = C.bg; g.fillRect(x + own + 4, n - 19, 58, 15); g.fillStyle = C.text; g.fillText('old words', x + own + 7, n - 5); }
+      g.restore();
     }
     if (c.kind === 'result' && m.mode !== 'rec') {
       g.strokeStyle = C.text; g.lineWidth = m.mode === 'edit' ? 2 : 1; g.strokeRect(x + 1, a + 1, w - 2, z - a - 2);
