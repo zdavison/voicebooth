@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { site, browser, idle, recording } from './help.js';
 
-const boxes = page => page.evaluate(() => Object.fromEntries(['picture', 'tracks', 'head', 'foot', 'strip', 'noteText', 'record', 'listen', 'next', 'meter', 'live', 'plan', 'more', 'exportTop', 'editOpen', 'undo', 'zoomIn'].map(id => {
+const boxes = page => page.evaluate(() => Object.fromEntries(['picture', 'tracks', 'head', 'foot', 'strip', 'noteText', 'record', 'listen', 'next', 'meter', 'live', 'plan', 'more', 'exportTop', 'undo', 'zoomIn'].map(id => {
   const e = document.getElementById(id), r = e.getBoundingClientRect();
   return [id, { shown: e.checkVisibility({ visibilityProperty: true }), x: r.left, y: r.top, r: r.right, b: r.bottom, all: e.scrollWidth <= e.clientWidth + 1 || !/BUTTON/.test(e.tagName) }];
 })));

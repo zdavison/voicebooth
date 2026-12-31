@@ -6,11 +6,12 @@
 Writes to OUT_DIR:
     voice.wav      one 48 kHz mono 24-bit file, in the time of the new film
     script.txt     the final text, a blank line between blocks
-    script.json    {"say": ["phrase | phrase | ...", ...]}, one entry per block
+    script.json    {"say": ["phrase | phrase | ...", ...], "stress": [[2], ...]}, one entry per block; stress: word numbers from 0
+    script-marked.txt   the same text with the stressed words as _word_; build_project.py reads it
     timings.json   rough times in voice.wav: words, captions (phrases), thoughts (blocks), end
 Python standard library only.
 """
-import argparse, io, json, sys, wave, zipfile
+import argparse, io, json, re, sys, wave, zipfile
 from pathlib import Path
 
 RATE, WIDTH = 48000, 3
@@ -39,6 +40,18 @@ def fade(pcm):
             v = int(int.from_bytes(data[p:p + 3], "little", signed=True) * i / n)
             data[p:p + 3] = v.to_bytes(3, "little", signed=True)
     return bytes(data)
+
+
+def mark(text, stress):
+    """Neighbours share one pair of marks, punctuation at the ends stays outside."""
+    words, out = text.split(), []
+    on = lambda i: 0 <= i < len(words) and i in stress and re.search(r"[^\W_]", words[i])
+    for i, w in enumerate(words):
+        if on(i):
+            a, mid, z = re.fullmatch(r"([\W_]*)(.*?)([\W_]*)", w).groups()
+            w = a + ("" if on(i - 1) else "_") + mid + ("" if on(i + 1) else "_") + z
+        out.append(w)
+    return " ".join(out)
 
 
 def main():
@@ -96,7 +109,10 @@ def main():
         w.setnchannels(1); w.setsampwidth(WIDTH); w.setframerate(RATE); w.writeframes(bytes(pcm))
     dump = lambda name, x: (out / name).write_text(json.dumps(x, ensure_ascii=False, indent=1) + "\n", "utf-8")
     (out / "script.txt").write_text("\n\n".join(b["text"] for b in blocks) + "\n", "utf-8")
-    dump("script.json", {"say": [" | ".join(p["text"] for p in b["phrases"]) for b in blocks]})
+    dump("script.json", {"say": [" | ".join(p["text"] for p in b["phrases"]) for b in blocks],
+                         **({"stress": [b.get("stress", []) for b in blocks]} if any("stress" in b for b in blocks) else {})})
+    if any(b.get("stress") for b in blocks):
+        (out / "script-marked.txt").write_text("\n\n".join(mark(b["text"], b.get("stress", [])) for b in blocks) + "\n", "utf-8")
     dump("timings.json", {"from": Path(a.zip).name, "rough": True, "end": round(pos() / RATE, 2),
                           "thoughts": thoughts, "words": words, "captions": captions})
 
@@ -119,6 +135,12 @@ def main():
         print(f"  {where}: \"{c['original']}\" -> " + (f"\"{c['text']}\"" if c["text"] else "left out"))
         if not c["recorded"]:
             print("    NOT RECORDED" + (f": the voice says \"{c['heard']}\"" if c.get("heard") else ""))
+
+    moved = [(b["number"], c) for b in blocks for c in b.get("emphasis_changes", [])]
+    if moved:
+        print("Changed emphasis, same words:")
+    for number, c in moved:
+        print(f"  block {number}, phrase {c['phrase']}: \"{c['original']}\" -> \"{c['text']}\"")
 
 
 if __name__ == "__main__":

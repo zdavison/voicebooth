@@ -41,7 +41,10 @@ export async function browser(t, args = [], options = {}) {
   return { ctx, page, errors, outside, watch(url) { page.on('request', r => { if (!r.url().startsWith(url) && !/^(blob|data):/.test(r.url())) outside.push(r.url()); }); } };
 }
 export const idle = (page, timeout = 15000) => page.waitForSelector('body[data-state=idle]', { timeout });
-export const recording = page => page.waitForSelector('body[data-state=rec]');
+/** A take starts with the voice. The sounds of these tests are no voices, so the second press starts it. */
+export const recording = async page => {
+  await page.waitForFunction(() => { const s = document.body.dataset.state; if (s === 'wait') document.getElementById('record').click(); return s === 'rec'; }, null, { polling: 60 });
+};
 /** A row of the menu. */
 export const menu = async (page, id) => { await page.click('#more'); await page.click('#' + id); };
 /** Space, wait for the count, speak for `ms`, Space. */

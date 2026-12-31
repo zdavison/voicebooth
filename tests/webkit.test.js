@@ -33,10 +33,10 @@ test('WebKit: open, record, reload, listen, film, export', { timeout: 100000, sk
   const [d] = await Promise.all([page.waitForEvent('download'), page.tap('#exportSave')]);
   const zip = await readZip(new Blob([await readFile(await d.path())])), x = readWav(Buffer.from(await (await zip.get('chosen/block-01.wav')()).arrayBuffer()));
   assert.equal(x.rate, 48000);
-  // A pure tone: count its waves, and look for jumps.
+  // A pure tone: count its waves, and look for jumps. The first half second may be from before the microphone was on.
   let waves = 0, jump = 0;
-  for (let i = 4801; i < x.x.length - 4800; i++) { if (x.x[i - 1] < 0 && x.x[i] >= 0) waves++; jump = Math.max(jump, Math.abs(x.x[i] - x.x[i - 1])); }
-  const hz = waves / ((x.x.length - 9601) / 48000);
+  for (let i = 28801; i < x.x.length - 4800; i++) { if (x.x[i - 1] < 0 && x.x[i] >= 0) waves++; jump = Math.max(jump, Math.abs(x.x[i] - x.x[i - 1])); }
+  const hz = waves / ((x.x.length - 33601) / 48000);
   t.diagnostic(`${(x.x.length / 48000).toFixed(2)} s, ${hz.toFixed(1)} Hz of 440, largest step ${jump.toFixed(4)} (a clean tone has ${(0.3 * 2 * Math.PI * 440 / 48000).toFixed(4)})`);
   assert.ok(Math.abs(hz - 440) < 2 && jump < 0.03);
   assert.deepEqual(errors, []);

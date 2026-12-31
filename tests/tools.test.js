@@ -36,6 +36,15 @@ test('script only: a plain film, natural speed, and the check finds what is wron
   await broken(q => {}, /does not play to its end|cannot be read/, film.slice(0, film.byteLength - 4000));
 });
 
+test('_word_ in the script: stressed, never in the words, and stronger than the sheet', { skip, timeout: 60000 }, async () => {
+  const dir = await temp(), at = n => join(dir, n);
+  await writeFile(at('s.txt'), WORDS.replace('station clock.', '_station clock._').replace('the glass', 'the snake_glass _ now'));
+  await writeFile(at('sheet.md'), '| 1 | A **goose** keeps the station clock. Nobody asked her to. | Dry. |\n| 2 | She pecks the snake_glass _ now at noon, and the **train** leaves. | Lighter. |\n');
+  const made = run('build_project', '--script', at('s.txt'), '--sheet', at('sheet.md'), '-o', at('g.voicebooth')); assert.equal(made.code, 0, made.text); assert.match(made.text, /words of the script are there/);
+  const { blocks: [a, b] } = JSON.parse(await (await (await readZip(new Blob([await readFile(at('g.voicebooth'))]))).get('project.json')()).text());
+  assert.deepEqual([a.stress, b.stress], [[4, 5], [10]]); assert.equal(a.text, 'A goose keeps the station clock. Nobody asked her to.'); assert.match(b.text, /snake_glass _ now/);
+});
+
 test('film and guide voice: the pauses give the times', { skip, timeout: 60000 }, async () => {
   const dir = await temp(), at = n => join(dir, n);
   await writeFile(at('s.txt'), WORDS);

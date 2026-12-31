@@ -1,5 +1,5 @@
 // The microphone: opened once, always listening for the level, cut into takes by time.
-import { resample } from './sound.js?v=12';
+import { resample } from './sound.js?v=13';
 
 const UA = navigator.userAgent;
 export const IOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
@@ -139,19 +139,22 @@ export class Mic {
     for (let i = 0; i < data.length; i++) { const a = Math.abs(data[i]); if (a > this.peak) this.peak = a; }
     this.blocks.push({ frame, data, lost: this.lost });
     this.heardAt = performance.now();
-    this.onsound?.(data, frame / sr * 1000 + this.offset);
-    if (!this.keeping) while (this.blocks.length > 100) this.blocks.shift();
+    this.onsound?.(data, frame);
+    if (!this.keeping) while (this.blocks.length > 2 && frame - this.blocks[0].frame > 3 * sr) this.blocks.shift();
   }
 
   /** Loudest sample since the last call. */
   level() { const p = this.peak; this.peak = 0; return p; }
 
+  get late() { return this.track?.getSettings().latency || 0; }
+  /** When a sample was sound in the air, on the clock of the page. */
+  timeOf(frame) { return (frame / this.rate - this.late) * 1000 + this.offset; }
   keep() { this.keeping = true; }
   drop() { this.keeping = false; }
 
   /** The sound between two moments of performance.now(), as 48 kHz samples. */
   async cut(from, to) {
-    const sr = this.rate, late = this.track.getSettings().latency || 0;
+    const sr = this.rate, late = this.late;
     const frameAt = ms => Math.round(((ms - this.offset) / 1000 + late) * sr);
     const a = frameAt(from), b = frameAt(to), stop = performance.now() + 700;
     const reached = () => { const l = this.blocks.at(-1); return l && l.frame + l.data.length >= b; };

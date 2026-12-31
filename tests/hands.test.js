@@ -137,7 +137,7 @@ for (const [name, open] of Object.entries(engines())) {
     await finger([[230, mid], [350, mid + 3]]); assert.equal(await onTakes(), true, 'the lanes go back first');
     await finger([[340, mid], [180, mid + 3]]);
     // Hold and move: a stretch in take 1.
-    await page.evaluate(() => { document.getElementById('roll').scrollTop = 0; }); await page.waitForTimeout(80);
+    await page.evaluate(() => { document.getElementById('roll').scrollTop = 0; }); await page.waitForTimeout(500);
     const M = await lane(page, '[data-take="1"]'), r0 = await row(page, 0);
     await finger([[M.x, r0.top + 6], [M.x, r0.y], [M.x, r0.bottom - 8]], { hold: 450 });
     assert.deepEqual((await kept(page))[1], [1, 5, 6]); assert.ok(await top() < 3, 'no scrolling meanwhile');

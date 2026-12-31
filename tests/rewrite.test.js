@@ -42,9 +42,9 @@ for (const [name, start] of Object.entries(engines())) {
     await row(1).click(); if (await row(1).getAttribute('aria-pressed') !== 'true') await row(1).click();
     await page.keyboard.press('1'); assert.match(await text(page, 'message'), /Take 1 has the old words here/); assert.deepEqual((await kept(page)).takes, [2]);
     await page.click('#message button'); assert.deepEqual((await kept(page)).takes, [2, 1, 2]); await page.keyboard.press('Control+z');
-    // Only this phrase: the film starts before it, the take goes to its place.
+    // Only this phrase: the film waits at its first word, the take goes to its place.
     await row(1).click(); await page.keyboard.press('r'); await recording(page);
-    assert.equal(await page.locator('.phrase.aside').count(), 2); const at = await page.evaluate(() => document.getElementById('video').currentTime); assert.ok(at > 0.8 && at < 3.2, String(at));
+    assert.equal(await page.locator('.phrase.aside').count(), 2); const at = await page.evaluate(() => document.getElementById('video').currentTime); assert.ok(at > 2.9 && at < 3.9, String(at));
     await page.waitForTimeout(2300); await page.keyboard.press('Space'); await idle(page);
     k = await kept(page); assert.deepEqual(k.takes, [2, 3, 2]); assert.deepEqual(k.all[2], [3, 1, NEW]); assert.equal(await page.locator('.phrase.behind').count(), 0);
     // Another take for the whole part leaves the new words in; the phrase take cannot be used elsewhere.
@@ -53,7 +53,7 @@ for (const [name, start] of Object.entries(engines())) {
     await page.keyboard.press('p'); await page.waitForSelector('body[data-state=take]'); await page.waitForTimeout(600); await page.keyboard.press('Escape'); await idle(page);
     // A finished film is a harder measure; words are kept when something else is clicked.
     await menu(page, 'fixed'); await page.click('#menu [data-close]');
-    await row(0).click(); await page.click('#editOpen'); await page.fill('#changeText', 'A paper boat sets off across the wide and cold and endless bath of my grandmother.'); assert.match(await text(page, 'changeFit'), /too long for the film/);
+    await row(0).hover(); await page.locator('button.phrase + .pen').nth(0).click(); await page.fill('#changeText', 'A paper boat sets off across the wide and cold and endless bath of my grandmother.'); assert.match(await text(page, 'changeFit'), /too long for the film/);
     await page.fill('#changeText', 'A paper boat sets off across a bath.'); await page.click('#title'); assert.equal(await page.isVisible('#change'), false); assert.match((await kept(page)).lines[0], /a bath\.$/);
     // Everything is there after loading again.
     const before = await kept(page);
@@ -99,12 +99,12 @@ for (const [name, start] of Object.entries(engines())) {
             if (!inside(box, roll, 2)) out.push('the box is outside the tracks');
             for (const [id, r, e] of all) {
               if (!inside(r, box)) out.push(id + ' leaves the box');
-              if (e.tagName === 'TEXTAREA' || !e.textContent) continue;
+              if (e.tagName === 'TEXTAREA' || !e.textContent.trim()) continue;
               const x = document.createRange(); x.selectNodeContents(e); if (!inside(x.getBoundingClientRect(), r)) out.push(id + ': its text is cut');
               if (e.tagName === 'P' && x.getClientRects().length && r.height > 30) out.push(id + ' has two lines');
             }
             all.forEach(([a, r], i) => all.slice(i + 1).forEach(([b, q]) => { if (r.left < q.right - 0.5 && q.left < r.right - 0.5 && r.top < q.bottom - 0.5 && q.top < r.bottom - 0.5) out.push(a + ' lies over ' + b); }));
-            return all.length === 9 ? out : [...out, 'parts: ' + all.map(a => a[0])];
+            return all.length === 10 ? out : [...out, 'parts: ' + all.map(a => a[0])];
           });
           assert.deepEqual(wrong, [], `${width} x ${height}, ${n} takes, phrase ${k + 1}`); assert.match(await text(page, 'changeFit'), /too long for the film/);
           await page.keyboard.press('Escape');
@@ -128,7 +128,7 @@ for (const [name, start] of Object.entries(engines())) {
     await page.locator('.phrase').nth(1).tap(); await page.fill('#changeText', NEW); await page.tap('#changeRecord'); await recording(page); await page.waitForTimeout(2300); await page.tap('#record'); await idle(page);
     const k = await kept(page); assert.deepEqual([k.takes, k.lines[1], k.all[1]], [[1, 2, 1], NEW, [2, 1, NEW]]);
     await page.tap('#listen'); await page.waitForSelector('body[data-state=take]'); await page.waitForTimeout(500); await page.tap('#record'); await idle(page);
-    await page.tap('#toTakes'); await page.waitForSelector('#lanes .take'); await page.locator('button.phrase').nth(2).tap(); await page.tap('#editHere'); assert.equal(await page.inputValue('#changeText'), 'only a crease.');
+    await page.tap('#toTakes'); await page.waitForSelector('#lanes .take'); await page.locator('button.phrase').nth(2).tap(); await page.locator('button.phrase + .pen').nth(2).tap(); assert.equal(await page.inputValue('#changeText'), 'only a _crease_.');
     if (name === 'chromium') assert.deepEqual(await unfit(page), []);
     await page.fill('#changeText', 'only one crease.'); await page.tap('#changeSave'); assert.equal((await kept(page)).lines[2], 'only one crease.'); assert.equal(await page.locator('.phrase.behind').count(), 1);
     await page.tap('#undo'); assert.equal(await page.locator('.phrase.behind').count(), 0);

@@ -1,7 +1,7 @@
 // The tracks: time runs down. A ruler, the script, and one lane for the result, each take and the guide voice.
 // It draws what app.js gives it in `model` and reports what the user does. It keeps no decisions of its own.
-import { toTake, toFilm, pieces, snap, gapsOf } from './comp.js?v=12';
-import { homeOf } from './text.js?v=12';
+import { toTake, toFilm, pieces, snap, gapsOf } from './comp.js?v=13';
+import { homeOf } from './text.js?v=13';
 
 const css = getComputedStyle(document.documentElement), colour = name => css.getPropertyValue('--' + name).trim();
 export const tint = number => 't' + ((number - 1) % 5 + 1);
@@ -10,7 +10,7 @@ const EDGE = 6;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
 export class Tracks {
-  /** act: {seek(t, done), use(part, id), put(part, from, to, id), cut(part, k, t, done), select(part, from, to), guide(), phrase(part, k), rewrite(part, k)} */
+  /** act: {seek(t, done), use(part, id), put(part, from, to, id), cut(part, k, t, done), select(part, from, to), guide(), phrase(part, k), rewrite(part, k), drop(part, id, by key)} */
   constructor(root, act) {
     Object.assign(this, { root, act, zoom: 1, pan: 0, head: 0, model: null, cols: [], knots: [[0, 0], [1, 1]], drag: null });
     this.roll = root.querySelector('#roll'); this.sheet = root.querySelector('#sheet'); this.canvas = root.querySelector('canvas');
@@ -39,7 +39,7 @@ export class Tracks {
       const row = el(model.mode === 'edit' ? 'button' : 'div', { className: 'phrase' });
       row.home = homeOf(p, k);
       if (model.mode === 'edit') { row.type = 'button'; row.onclick = () => this.act.phrase(p.i, k); row.ondblclick = () => this.act.rewrite(p.i, k); }
-      else if (model.mode === 'read') { row.setAttribute('role', 'button'); row.tabIndex = 0; row.title = 'Rewrite'; row.onclick = () => this.act.rewrite(p.i, k); row.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); row.onclick(); } }; }
+      else if (model.mode === 'read') row.onclick = () => this.act.rewrite(p.i, k);
       else if (model.only !== undefined && row.home !== model.only) row.classList.add('aside');
       if (!k && model.parts.length > 1) row.append(el('b', { className: 'nr', textContent: p.i + 1 }));
       p.film.slice(ph.from, ph.to).forEach(([, , w], n) => {
@@ -49,10 +49,17 @@ export class Tracks {
         row.append(s, ' ');
       });
       row.block = p.i; row.k = k; row.start = ph.edge;
+      // The pencil: beside the words in the tracks, after the last word in the large text. There it keeps its room while a take runs.
+      if (model.mode === 'edit' || !model.wide) {
+        const pen = row.pen = el('button', { type: 'button', className: 'pen', title: 'Rewrite' + (model.wide ? ' (E)' : ''), onclick: e => { e.stopPropagation(); this.act.rewrite(p.i, k); } });
+        pen.innerHTML = '<svg aria-hidden="true"><use href="#i-edit"/></svg>';
+        pen.setAttribute('aria-label', 'Rewrite: ' + ph.text);
+        if (model.mode !== 'edit') row.append(pen);
+      }
       rows.push(row);
     }); }
     this.rows = rows;
-    this.text.replaceChildren(...rows);
+    this.text.replaceChildren(...rows.flatMap(r => model.mode === 'edit' ? [r, r.pen] : [r]));
     return words;
   }
 
@@ -71,7 +78,7 @@ export class Tracks {
     if (edit) {
       script = wide ? Math.round(Math.min(330, Math.max(190, W * 0.31))) : Math.round(Math.min(260, W * 0.35));
       let x = ruler + script + (wide ? 16 : 8);
-      const gap = wide ? 6 : 4, room = W - x, g = guide ? (wide ? 48 : 36) : 0, least = 62;
+      const gap = wide ? 6 : 4, room = W - x, g = guide ? (wide ? 48 : 36) : 0, least = wide ? 74 : 62;
       const result = Math.round(wide ? Math.min(190, room * 0.28) : Math.min(120, Math.max(62, room * 0.25)));
       cols.push({ kind: 'result', x, w: result }); x += result + gap;
       const inside = wide ? 0 : g && g + gap, free = W - x - (wide && g ? g + gap : 0), even = (free - inside + gap) / Math.max(1, many) - gap;
@@ -123,7 +130,7 @@ export class Tracks {
     const dpr = devicePixelRatio || 1, w = this.roll.clientWidth;
     if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(H * dpr)) { this.canvas.width = Math.round(w * dpr); this.canvas.height = Math.round(H * dpr); }
     Object.assign(this.canvas.style, { width: w + 'px', height: H + 'px' });
-    this.rows.forEach(r => { const s = list.find(x => x.row === r); r.style.top = this.y(s.from) + 'px'; r.style.minHeight = this.y(s.to) - this.y(s.from) + 'px'; });
+    this.rows.forEach(r => { const s = list.find(x => x.row === r); r.style.top = this.y(s.from) + 'px'; r.style.minHeight = this.y(s.to) - this.y(s.from) + 'px'; if (edit) r.pen.style.top = this.y(s.from) + (wide ? 2 : s.need - 44) + 'px'; });
   }
   /** Stretches of time from phrase to phrase, and how much height the words of each need. */
   need() {
@@ -178,18 +185,17 @@ export class Tracks {
       else {
         const t = p?.takes[c.k];
         if (!t) continue;
-        e = el('button', { className: 'lane take ' + tint(t.number) + (c.w < 66 ? ' slim' : ''), onclick: () => this.act.use(p.i, t.id) }, ...name('Take ' + t.number, t.note || t.length, t.note && t.note !== 'old words'));
+        e = el('button', { className: 'lane take ' + tint(t.number) + (c.w < (m.wide ? 90 : 66) ? ' slim' : ''), onclick: () => this.act.use(p.i, t.id) }, ...name('Take ' + t.number, t.note || t.length, t.note && t.note !== 'old words'));
         const right = c.x + c.w > this.takesX + this.takesW + 2, left = c.x < this.takesX - 2;
         if (right || left) {                               // half in sight: how many more there are
           const n = this.cols.filter(k => k.kind === 'take' && (right ? k.x + k.w > this.takesX + this.takesW + 2 : k.x < this.takesX - 2)).length;
           e = el('button', { className: 'lane further', title: n + ' more', onclick: () => this.panTo(this.pan + (right ? -1 : 1) * (this.takesW * 0.6)) }, el('span', { textContent: '+' + n }), el('small', { textContent: right ? '\u203a' : '\u2039' }));
           e.setAttribute('aria-label', n + ' more takes');
-        } else
-        {
-        e.dataset.take = t.number; e.setAttribute('aria-pressed', used.has(t.id)); e.title = t.note ? `${t.note}, ${t.length}` : t.length;
-        if (m.wide && c.w > 60) { const b = el('button', { className: 'hear', title: 'Play only this take', onclick: () => this.act.play(p.i, t.id) }); b.setAttribute('aria-label', 'Play take ' + t.number); b.innerHTML = '<svg aria-hidden="true"><use href="#i-play"/></svg>'; b.style.left = c.x + c.w - 24 + 'px'; out.push(b); }
+        } else {
+          e.dataset.take = t.number; e.setAttribute('aria-pressed', used.has(t.id)); e.title = t.note ? `${t.note}, ${t.length}` : t.length;
+          const drop = el('button', { className: 'drop', title: 'Delete', onclick: e => this.act.drop(p.i, t.id, e.detail === 0) }); drop.setAttribute('aria-label', 'Delete take ' + t.number); drop.innerHTML = '<svg aria-hidden="true"><use href="#i-close"/></svg>'; drop.style.left = c.x + 'px'; out.push(drop);
+          if (m.wide && c.w > 60) { const b = el('button', { className: 'hear', title: 'Play only this take', onclick: () => this.act.play(p.i, t.id) }); b.setAttribute('aria-label', 'Play take ' + t.number); b.innerHTML = '<svg aria-hidden="true"><use href="#i-play"/></svg>'; b.style.left = c.x + c.w - 24 + 'px'; out.push(b); }
         }
-        
       }
       const moves = c.kind === 'take' || c.moves, a = moves ? Math.max(c.x, this.takesX) : c.x, z = moves ? Math.min(c.x + c.w, this.takesX + this.takesW) : c.x + c.w;
       if (z - a < 8) e.style.visibility = 'hidden';

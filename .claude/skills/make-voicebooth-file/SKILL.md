@@ -30,6 +30,8 @@ If the words are longer than the film, the build stops or the check says how fas
 
 Plain text, only words that are said, an empty line between parts. **Do not change the person's words.** The text is recorded, sent back and used for captions. Leave out titles, scene directions and speaker names, and say that you did. If a sentence is hard to say, suggest a change in your answer; make it only after a yes.
 
+A stressed word may be marked in the script as `_word_`, several together as `_two words_`. The marks are not words: they are not said, shown or sent, the word is underlined. Use them if the person's script has them, or if there is no sheet. If a part has marks in the script, they count and the `**word**` of the sheet does not.
+
 Keep the original next to it as `original.txt` with the same words but without your splits, so that the check can compare. If the person's file holds only spoken words, compare with that file.
 
 Splitting into parts:
@@ -106,9 +108,9 @@ Tell the person, briefly:
 3. What to do:
    - Send the `.voicebooth` file to the phone (AirDrop, cable, their own cloud or mail) and save it in Files or Downloads.
    - Open <https://zdavison.github.io/voicebooth/> in Safari (iPhone) or Chrome (Android), not inside a mail or chat app. **Open voicebooth file**.
-   - Red button, 3, 2, 1, read, tap again. The triangle plays it, the red button records another take, the triangle with a bar goes to the next part. The three buttons with a frame and a T change the view: video, video and text, or text.
-   - **3 takes** (their number) shows all takes of a part as tracks. Tap a take to use it, or tap a phrase first to use it only there. The track Result is what is sent.
-   - To change words, tap a phrase in the large text and rewrite it. A bar shows if the new words fit in the time. The red dot beside it records only that phrase.
+   - Red button, wait for "Speak", read. The film starts with the voice, so there is no hurry. Tap again to stop. In a loud room, or if the voice is not heard, a second tap starts it. The triangle plays it, the red button records another take, the triangle with a bar goes to the next part. The three buttons with a frame and a T change the view: video, video and text, or text.
+   - **3 takes** (their number) shows all takes of a part as tracks. Tap a take to use it; the small x deletes it, with Undo. Or tap a phrase first to use it only there. The track Result is what is sent.
+   - To change words, tap a phrase in the large text, or its pencil, and rewrite it. `_word_` marks a stressed word. A bar shows if the new words fit in the time. The red dot beside it records only that phrase.
    - After the last part **Finish**, then the arrow out of a box, and send the zip back to you.
    - A quiet room, the phone a hand's width from the mouth. Do it in one sitting: the takes are only on that phone until they are sent.
 
@@ -120,7 +122,7 @@ Do not say that the times are exact if they were estimated. The reader does not 
 python3 scripts/import_takes.py NAME-voice-DATE.zip out/
 ```
 
-It writes `voice.wav` (the chosen take of each part, or the result put together from pieces of several takes, with the planned pauses), `script.txt` (the words as recorded, with changes made on the phone), `script.json` and `timings.json` (rough times). It prints takes that were too loud, too quiet or cut off: tell the person which part to record again. Under "Changed words" it lists every phrase that was rewritten, old and new, and says where the voice still has the old words. Check the facts in the new ones (numbers, names, dates) and ask about what you cannot confirm. `--allow-missing` leaves silence for parts without a take.
+It writes `voice.wav` (the chosen take of each part, or the result put together from pieces of several takes, with the planned pauses), `script.txt` (the words as recorded, with changes made on the phone), `script.json` and `timings.json` (rough times). It prints takes that were too loud, too quiet or cut off: tell the person which part to record again. Under "Changed words" it lists every phrase that was rewritten, old and new, and says where the voice still has the old words. Check the facts in the new ones (numbers, names, dates) and ask about what you cannot confirm. "Changed emphasis" lists phrases where only the stress moved; there is nothing to check. `script-marked.txt` holds the final text with the stressed words as `_word_`. `--allow-missing` leaves silence for parts without a take.
 
 `voice.wav` has its own length. To put it under the film, cut the film to the new times in `timings.json`, or ask how they want it. Do not stretch the voice.
 

@@ -11,8 +11,8 @@
 <meta name="description" content="Record a voiceover in time with a film, one block of the script at a time.">
 <meta name="format-detection" content="telephone=no">
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=12">
-<script type="module" src="app/app.js?v=12"></script>
+<link rel="stylesheet" href="style.css?v=13">
+<script type="module" src="app/app.js?v=13"></script>
 </head>
 <body data-view="start" data-state="idle">
 <noscript>voicebooth needs JavaScript.</noscript>
@@ -33,6 +33,7 @@
   <symbol id="i-out" viewBox="0 0 20 20"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-miterlimit="10" d="M3 3h10v10H3zM13 13l4 4M6 8h4"/></symbol>
   <symbol id="i-split" viewBox="0 0 20 20"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-miterlimit="10" d="M3 3h4v4H3zM3 13h4v4H3zM7 7l10 8M7 13l10-8"/></symbol>
   <symbol id="i-edit" viewBox="0 0 20 20"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-miterlimit="10" d="M3 17v-4L13 3l4 4L7 17zM10 6l4 4"/></symbol>
+  <symbol id="i-stress" viewBox="0 0 20 20"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-miterlimit="10" d="M5 3v9h10V3M3 17h14"/></symbol>
   <symbol id="i-share" viewBox="0 0 20 20"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-miterlimit="10" d="M7 8H4v9h12V8h-3M10 12V2M6 6l4-4 4 4"/></symbol>
   <symbol id="i-save" viewBox="0 0 20 20"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-miterlimit="10" d="M4 12v5h12v-5M10 2v10M6 9l4 4 4-4"/></symbol>
   <symbol id="i-delete" viewBox="0 0 20 20"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-miterlimit="10" d="M3 5h14M7 5V2h6v3M5 5v12h10V5M8 9v4M12 9v4"/></symbol>
@@ -74,11 +75,11 @@
     <p id="plan"><span class="lab">Plan</span><span id="planText"></span></p>
     <div id="tools" role="group" aria-label="Edit the result">
       <button id="undo" aria-label="Undo" title="Undo (Ctrl Z)"><svg aria-hidden="true"><use href="#i-undo"/></svg></button><button id="redo" aria-label="Redo" title="Redo (Ctrl Shift Z)"><svg aria-hidden="true"><use href="#i-redo"/></svg></button><button id="snap" aria-pressed="true" title="Cuts go to the gaps between words (hold Alt: not this time)">Snap<span class="long"> to gaps</span></button><button id="cutHere" aria-label="Split here" title="Split here (C)"><svg aria-hidden="true"><use href="#i-split"/></svg></button>
-      <button id="editHere" aria-label="Rewrite phrase" title="Rewrite phrase"><svg aria-hidden="true"><use href="#i-edit"/></svg></button><span class="zoom"><button id="zoomOut" aria-label="Zoom out" title="Zoom out (-)"><svg aria-hidden="true"><use href="#i-out"/></svg></button><button id="zoomIn" aria-label="Zoom in" title="Zoom in (+)"><svg aria-hidden="true"><use href="#i-in"/></svg></button></span><button id="fitPart">Part</button><button id="fitFilm">Film</button>
+      <span class="zoom"><button id="zoomOut" aria-label="Zoom out" title="Zoom out (-)"><svg aria-hidden="true"><use href="#i-out"/></svg></button><button id="zoomIn" aria-label="Zoom in" title="Zoom in (+)"><svg aria-hidden="true"><use href="#i-in"/></svg></button></span><button id="fitPart">Part</button><button id="fitFilm">Film</button>
     </div>
     <div id="tabs" role="group" aria-label="Screen"><button id="toRecord">Read</button><button id="toTakes">Takes</button></div>
     <div id="looks" role="group" aria-label="View"><button data-look="film" aria-label="Video" title="Video"><svg aria-hidden="true"><use href="#i-film"/></svg></button><button data-look="both" aria-label="Video and text" title="Video and text"><svg aria-hidden="true"><use href="#i-both"/></svg></button><button data-look="text" aria-label="Text" title="Text"><svg aria-hidden="true"><use href="#i-text"/></svg></button></div>
-    <div id="acts"><button id="editOpen" title="Rewrite the chosen phrase (E)"><svg aria-hidden="true"><use href="#i-edit"/></svg>Rewrite</button><button id="filmTop" aria-label="Play all" title="Play all"><svg aria-hidden="true"><use href="#i-play"/></svg> Play all</button><button id="exportTop" aria-label="Send" title="Send"><svg aria-hidden="true"><use href="#i-share"/></svg></button></div>
+    <div id="acts"><button id="filmTop" aria-label="Play all" title="Play all"><svg aria-hidden="true"><use href="#i-play"/></svg> Play all</button><button id="exportTop" aria-label="Send" title="Send"><svg aria-hidden="true"><use href="#i-share"/></svg></button></div>
     <button id="more" aria-label="Menu" title="Menu"><svg aria-hidden="true"><use href="#i-menu"/></svg></button>
   </header>
 
@@ -96,8 +97,8 @@
   <textarea id="changeText" rows="1" spellcheck="true" enterkeyhint="done" aria-label="Words of this phrase" aria-describedby="changeFit changeSyl changePart"></textarea>
   <div id="changeSide">
     <div id="gauge" aria-hidden="true"><i></i><b></b></div>
-    <p id="changeFit"></p><p id="changeSyl"></p><p id="changePart"></p>
-    <div id="changeKeys"><button type="button" id="changeCancel" aria-label="Cancel" title="Cancel (Esc)"><svg aria-hidden="true"><use href="#i-close"/></svg></button><button type="button" id="changeWas">Original</button><button id="changeSave" title="Save (Enter)">Save</button><button type="button" id="changeRecord" title="Save and record only this phrase (Ctrl Enter)"><svg aria-hidden="true"><use href="#i-record"/></svg>Record</button></div>
+    <p id="changeFit"></p><p id="changeNote"><span id="changeSyl"></span><span id="changeHint">_word_ = stress</span></p><p id="changePart"></p>
+    <div id="changeKeys"><button type="button" id="changeCancel" aria-label="Cancel" title="Cancel (Esc)"><svg aria-hidden="true"><use href="#i-close"/></svg></button><button type="button" id="changeWas">Original</button><button type="button" id="changeStress" aria-label="Stress this word" title="Stress this word: _word_"><svg aria-hidden="true"><use href="#i-stress"/></svg></button><button id="changeSave" title="Save (Enter)">Save</button><button type="button" id="changeRecord" title="Save and record only this phrase (Ctrl Enter)"><svg aria-hidden="true"><use href="#i-record"/></svg>Record</button></div>
   </div>
 </form>
 <div id="safe" aria-hidden="true"></div>
@@ -127,6 +128,7 @@
 
 <dialog id="editor"><h2>Edit text</h2><button data-close>Cancel</button>
   <form method="dialog"><textarea id="editText" rows="6" spellcheck="true" aria-label="Text"></textarea>
+  <p class="lab">_word_ = stress</p>
   <button id="editSave" class="solid">Save</button><button type="button" id="editReset">Undo changes</button></form>
 </dialog>
 
@@ -138,7 +140,7 @@
 
 <dialog id="plain"><h2>New project</h2><button data-close>Cancel</button>
   <label>Video<input id="plainVideo" type="file" accept="video/*"></label>
-  <label for="plainText">Script. Empty line = new part.</label>
+  <label for="plainText">Script. Empty line = new part. _word_ = stress.</label>
   <textarea id="plainText" rows="7"></textarea>
   <label>Or a text file<input id="plainFile" type="file" accept=".txt,text/plain"></label>
   <label class="check">The video has an example voice<input type="checkbox" id="plainGuide"></label>

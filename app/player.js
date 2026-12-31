@@ -1,6 +1,6 @@
 // Plays samples together with a silent video. The sound is the clock, the video follows it.
-import { RATE } from './sound.js?v=12';
-import { soundFor } from './mic.js?v=12';
+import { RATE } from './sound.js?v=13';
+import { soundFor } from './mic.js?v=13';
 
 const LEAD = 0.03, CROSS = 0.012, UP = Float32Array.from({ length: 33 }, (_, i) => Math.sin(i / 32 * Math.PI / 2)), DOWN = UP.map((_, i) => UP[32 - i]);
 const SAME = { film: t => t, moment: t => t };

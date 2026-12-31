@@ -52,7 +52,7 @@ A zip (entries stored or deflated) with `project.json` and one video. The guide 
 - `blocks` are the parts. `text` is the words joined with single spaces.
 - `words`: start and end in seconds of the film, rising, none past `length`. Each word keeps its punctuation. A word is what stands between spaces.
 - `phrases`: numbers of the words that start a caption line, from 0. The first is 0. 3 to 9 words each is good.
-- `breaths`: the breath comes before this word. `stress`: underlined words. Both are word numbers.
+- `breaths`: the breath comes before this word. `stress`: underlined words (in a script for the build program: `_word_`; never write underscores into `text`). Both are word numbers.
 - `hint`, `say`, `breaths`, `stress` may be empty. `say` pairs are shown only if the words are in the text.
 - `timed` is true if word times were given, false if they were estimated.
 - `film_fixed` (optional, default `false`): the film is finished, so new words must fit its times. The reader can change it in the menu.

@@ -9,7 +9,7 @@ Needs Python 3.9 or later and ffmpeg, like build_project.py.
 """
 import argparse, difflib, json, re, subprocess, sys, tempfile, zipfile
 from pathlib import Path
-from build_project import LIMIT, ffmpeg, natural, norm
+from build_project import LIMIT, ffmpeg, natural, norm, unmark
 
 
 def is_time(x):
@@ -140,7 +140,7 @@ def check(path, script=None):
         note("the file name should end in .voicebooth")
     lines += check_blocks(p, bad, note)
     if script:
-        want = Path(script).read_text("utf-8-sig").split()
+        want = [w for b in re.split(r"\n\s*\n", Path(script).read_text("utf-8-sig").replace("\r", "")) for w in unmark(b)[0]]
         have = [w for b in p["blocks"] for w in str(b.get("text", "")).split()]
         for op, i, j, a, b in difflib.SequenceMatcher(None, want, have, autojunk=False).get_opcodes():
             if op != "equal":

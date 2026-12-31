@@ -9,7 +9,7 @@ Made for the phone, works on a computer. Open a project file, press the red butt
 Use Safari on an iPhone or Chrome on Android.
 
 1. Save the `.voicebooth` file on the phone. Open the page in Safari or Chrome itself, not inside a mail or chat app, and tap **Open voicebooth file**.
-2. Tap the red button. The phone asks for the microphone the first time. After 3, 2, 1 the film runs and you read. Tap again to stop. The time at the top shows how long you speak and how long the plan is. The plan is a guide, not a limit.
+2. Tap the red button. The phone asks for the microphone the first time. It says **Speak** and waits: the film and the words start when you start. Tap again to stop. The time at the top shows how long you speak and how long the plan is. The plan is a guide, not a limit.
 3. The triangle plays the take. The red button records another one. The triangle with a bar goes to the next part.
 4. **Finish** plays the whole film with your takes. The arrow out of a box sends them: it opens the share sheet. If the phone cannot share a zip, it is saved in Downloads.
 
@@ -27,21 +27,23 @@ The film is always shown whole. Only if it almost has the shape of the screen, u
 | **Notes** | How to say it, and how to pronounce names. Underlined words are stressed. |
 | **1 / 7** | All parts. |
 | **Read**, **3 takes** | The two screens of a part: recording, and all its takes. A swipe sideways does the same. |
-| A phrase | Rewrite it. |
+| A phrase, or its pencil | Rewrite it. |
+| The small x at a take | Delete the take. **Undo** brings it back, with its pieces in the result. |
 | Menu (three lines) | Edit the text of the whole part, the list of takes (play one, delete), record all parts in one go, play all, send, microphone, video speed, example in the headphones, delete all takes. |
 
 The text is sent too and becomes the captions, so say exactly what is written. Other words are quickly written:
 
 ## Change words while you record
 
-Tap a phrase in the large text and write. On a computer: click the phrase and press E, or double-click it. In the track view of a phone: the phrase, then the pencil.
+Tap a phrase in the large text and write. On a computer: the pencil at the phrase, or double-click it, or choose it and press E. In the track view of a phone: the pencil in the phrase. **Edit text** in the menu changes the whole part.
 
 The bar shows how much of its time the phrase needs with the new words. The line in it is the end of the time. Below stands the same in seconds, "1.6 of 1.9 s", and in words: **fits**, **tight** (speak up to 20 percent faster) or **too long**. The first number is the time the new words need, the second is the time there is: how long the original phrase took, and a little more than half of the pause after it, if there is one. It does not change while you write, and the original words always fit unless the film length is fixed. The syllables are there to compare: "12 syllables, was 9". The last line counts the whole part, because a long phrase and a short one can even each other out. It is only advice: you can keep any words.
 
 - **Save** keeps the words. So does a tap anywhere else. The cross drops them. **Original** brings back the words of the project file.
-- **Record** saves and records only this phrase. The film starts a second earlier, the other words are grey. The new take goes into the result at its place; **Undo** takes it out again. On a computer R does the same for the chosen phrase. The whole part must have been recorded once before.
+- **Record** saves and records only this phrase. The film waits at its first word and starts with your voice; the other words are grey. The new take goes into the result at its place; **Undo** takes it out again. On a computer R does the same for the chosen phrase. The whole part must have been recorded once before.
+- **Stress:** write `_word_`, or `_two words_`, to underline words, and take the marks away to stop it. The button with the underlined U does it for the chosen word, because the underscore is hard to find on a phone. The marks are never shown outside the box, not counted and not sent as text. Takes stay valid if only the stress changes.
 - Older takes stay. Where they have the old words they are crossed with thin lines and marked "old words". If you choose such a take, the changed phrase keeps the new words, unless you tap **Use anyway**.
-- Undo also brings back the old words.
+- Undo also brings back the old words and the old stress.
 - **Film length is fixed** in the menu: switch it on if the film is finished. Then the words are measured against the film. Off, the film can still be cut to the voice, and the words are measured against your own voice.
 
 **How good is the estimate?** It counts syllables, letters and the phrase itself, and reads numbers as they are spoken ("1940s" is nineteen forties). It learns your pace from your takes; before the first take it uses the guide voice, or an average pace. Tested with four computer voices on phrases that were not used to set it up: it was off by 11 to 13 percent on average (332 phrases; 12 to 22 percent for single words). For a phrase that is rewritten in part it was off by 9 percent, and 38 of 40 were within 20 percent. A real voice varies more, so take "tight" as a hint and not as a measurement.
@@ -60,6 +62,7 @@ Behind **3 takes** on a phone, always in sight on a computer: time runs down, th
 | move a cut | Drag the line in **Result**. Pushed over the next cut, it removes the piece. | The same. |
 | make a cut | Put the red line there, then the scissors. | The same. |
 | hear from a place | Drag the red line. The film follows. | Drag its red handle. |
+| delete a take | The small x at its name. | The same. |
 | hear one take, without choosing it | The small triangle at its name. | Menu, **Take list**. |
 | see more takes | Click **+2**, or drag sideways over the waves. | Swipe sideways over the waves. |
 | zoom | The magnifiers, or Ctrl and the mouse wheel. **Film** shows all parts. | The magnifiers, or two fingers. |
@@ -68,6 +71,17 @@ Behind **3 takes** on a phone, always in sight on a computer: time runs down, th
 Cuts go to the gap between two words. **Snap** switches that off; on a computer Alt does it for one move. At each cut the two takes cross within 12 milliseconds, at the quietest place near it.
 
 A new take becomes the result by itself, until you have chosen or put together one by hand. Click **Guide** to hear the guide voice instead; it is never part of the result.
+
+## The film starts with your voice
+
+Press record and take your time. The film, the words and the wave stand still at the first word until you say it. The moment you began is matched with the first word of the plan, so a late start costs nothing, and half a second from before it is kept in the take. The first sound is never cut off.
+
+- The page listens for a voice: a sound with a pitch that is louder than the room and lasts. Clicks, the key you pressed, breath, wind and a steady fan do not start it. It is known about 0.15 seconds after you begin, and the film then catches up.
+- If it does not hear you, tap the red button again or press Space: it starts at once. After 7 seconds it reminds you. Whispering has no pitch, so it needs the tap.
+- Another person who talks, a cough or a sneeze can start it. Throw that take away with the cross and begin again.
+- **Record all parts:** each part waits for your voice. If you speak at once after **Next**, nothing is lost.
+- The example in the headphones starts with your voice, too.
+- All of this happens in the browser. No sound is sent anywhere.
 
 ## Good to know
 
@@ -84,7 +98,7 @@ Hold the mouse over a button to see its name and its key.
 
 | Key | |
 |---|---|
-| Space | Record, stop, pause. Next part when you record all in one go. |
+| Space | Record, start without waiting for the voice, stop, pause. Next part when you record all in one go. |
 | P | Play the result, or the example if there is no take. |
 | 1 to 9 | Use this take, for the chosen phrase or the whole part. |
 | Left, right | The take beside it. |
@@ -140,9 +154,9 @@ python3 tools/build_project.py --video film.mp4 --script script.txt --timings ti
 | Input | Format |
 |---|---|
 | `video` | Anything ffmpeg reads. It is made smaller (540 on the short side) so that the file stays under 40 MB. |
-| `script` | Plain text. An empty line starts a new block. |
+| `script` | Plain text. An empty line starts a new block. `_word_` or `_two words_` is stressed; the marks are not part of the text. |
 | `timings` | `{"words": [[start, end, "word"], ...]}` in seconds of the film, with optional `"phrases": ["...", ...]` or `"captions": [[start, "line", "line"], ...]` that together have the same words. Or an `.srt` or `.vtt` file: each entry is a phrase. Without timings the text is spread over the film by its length. |
-| `sheet` | Reading sheet in Markdown. Table rows `\| 1 \| what to say \| how it should feel \|`, one for each block. In the second column `/` is a breath, `**bold**` is a stressed word, and a word spelled differently from the script ("nineteen forties" for "1940s") is shown as its spoken form. A list under the line `**Names and words**` with `- Name: how to say it.` is shown too. |
+| `sheet` | Reading sheet in Markdown. Table rows `\| 1 \| what to say \| how it should feel \|`, one for each block. In the second column `/` is a breath, `**bold**` is a stressed word (not used for a block that has `_marks_` in the script), and a word spelled differently from the script ("nineteen forties" for "1940s") is shown as its spoken form. A list under the line `**Names and words**` with `- Name: how to say it.` is shown too. |
 | `hints` | Instead of a sheet: a list of delivery hints, one for each block. |
 | `say_as` | Instead of the names list: `{"Name": "how to say it"}`. |
 | `guide` | A guide voice with the same time as the film. If left out, the sound of the video is used. `false`: no guide. |
@@ -177,7 +191,7 @@ Times are seconds of the film. `phrases`, `breaths` and `stress` are word number
 python3 tools/import_takes.py demo-voice-2026-01-31.zip out/
 ```
 
-Python standard library only. It cuts the result of each part to its speech, puts the takes one after another with the planned pauses, and writes `voice.wav` (48 kHz, mono, 24-bit), `script.txt`, `script.json` (`{"say": ["phrase | phrase", ...]}`) and `timings.json` (`words`, `captions`, `thoughts`, `end`; the times are rough, run your own aligner for exact ones). It stops if a block has no take, unless you add `--allow-missing`. `--no-trim` keeps takes whole.
+Python standard library only. It cuts the result of each part to its speech, puts the takes one after another with the planned pauses, and writes `voice.wav` (48 kHz, mono, 24-bit), `script.txt`, `script.json` (`{"say": ["phrase | phrase", ...], "stress": [[2], ...]}`, stressed words as numbers from 0), `script-marked.txt` (the same text with the stressed words as `_word_`; the build program reads it) and `timings.json` (`words`, `captions`, `thoughts`, `end`; the times are rough, run your own aligner for exact ones). It stops if a block has no take, unless you add `--allow-missing`. `--no-trim` keeps takes whole.
 
 ### The zip
 
@@ -207,16 +221,18 @@ The WAV files are raw: 48 kHz, mono, 24-bit, with echo cancellation, noise suppr
 
 | | State |
 |---|---|
-| Chromium, computer and phone size (360 to 430 wide, and on its side) | Tested on Linux by touch, mouse and keys, with a fake microphone: recording without lost samples, tracks and cuts, rewriting a phrase and recording only that one, change of take without a gap, picture and sound within one picture of the film, interruptions, sharing, export, import. |
-| WebKit, phone size | Tested on Linux with a tone as the microphone, also the tracks and rewriting. This is the engine of Safari, not Safari on an iPhone: no real microphone, share sheet or file picker. Some builds stop films above about 1 MB that come from a `blob:` address. The page notices and gives them the film as a `data:` address. |
+| Chromium, computer and phone size (360 to 430 wide, and on its side) | Tested on Linux by touch, mouse and keys, with a fake microphone: recording without lost samples, the start by voice, tracks and cuts, rewriting a phrase and recording only that one, change of take without a gap, picture and sound within one picture of the film, interruptions, sharing, export, import. |
+| WebKit, phone size | Tested on Linux with a tone as the microphone, also the tracks, rewriting and the start by voice. This is the engine of Safari, not Safari on an iPhone: no real microphone, share sheet or file picker. Some builds stop films above about 1 MB that come from a `blob:` address. The page notices and gives them the film as a `data:` address. |
 | A real iPhone, a real Android phone, a real Mac | Not tested yet. |
-| Firefox, computer | Tested on Linux with a fake microphone: opening, recording without holes, the three views, tracks and cuts, rewriting, listening, reload, the film, export, import. It needs a sound output (speakers or headphones), also to record. After the first take it asks whether the page may keep its data; recording goes on whatever you answer. |
+| Firefox, computer | Tested on Linux with a fake microphone: opening, recording without holes, the start by voice, the three views, tracks and cuts, rewriting, listening, reload, the film, export, import. It needs a sound output (speakers or headphones), also to record. After the first take it asks whether the page may keep its data; recording goes on whatever you answer. |
 
 ## Work on it
 
 No build step and no dependencies in the page. `python3 -m http.server` in this folder, then open `http://localhost:8000`. (Opening `index.html` as a file does not work, because browsers block modules there.)
 
 When you change a file of the page, raise the number after `?v=` everywhere (`index.html`, `app/*.js`) and `VERSION` in `app/app.js`, so that no browser mixes old and new files.
+
+How well the start by voice works, measured with 52 recordings of real readers and 64 of computer voices, each loud, quiet, in a room, beside a fan and after a click (812 starts). None was missed and none began too early. For the computer voices the start was found within 50 ms in 95 of 100 cases (beside a loud fan within 0.1 s, once 0.4 s). For the real readers the median was within 30 ms; up to 0.5 s in some cases, mostly where a breath is heard before the word. The half second kept before the start covers this. In 5 seconds of other sounds it started by mistake: never with mouse clicks, wind, rain, footsteps, vacuum cleaners or washing machines; for 1 of 24 keyboards, 4 of 24 knocks and engines, 5 of 24 loud breaths, 8 of 24 ticking clocks close to the microphone, 11 of 24 coughs and 15 of 24 sneezes.
 
 Tests: `npm install`, `npx playwright-core install chromium`, `npm test`. They also need `python3`. The WebKit tests run only with `WEBKIT=default` after `npx playwright-core install webkit`, the Firefox tests only with `FIREFOX=default` after `npx playwright-core install firefox`. `SITE=https://zdavison.github.io/voicebooth/ npm test` runs the tests against the live page. `python3 tools/make_demo.py` makes the demo again.
 

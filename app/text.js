@@ -1,4 +1,5 @@
 // Words, phrases and their times.
+import { parse } from './stress.js?v=13';
 const clean = w => w.toLowerCase().replace(/\u2019/g, "'").replace(/[^\p{L}\p{N}']/gu, '');
 export const pause = w => /[.!?:]["'\u201d\u2019)]*$/.test(w) ? 5 : /[,;]["'\u201d\u2019)]*$/.test(w) ? 3 : 0;
 export const weigh = w => clean(w).length + 2;
@@ -20,7 +21,7 @@ function shorten(starts, count, most) {
 
 /** Rough blocks for a plain script: the text is spread over the whole video by its length. */
 export function roughBlocks(script, length) {
-  const texts = script.replace(/\r/g, '').split(/\n\s*\n/).map(tidy).filter(Boolean);
+  const read = script.replace(/\r/g, '').split(/\n\s*\n/).map(parse).filter(x => x.text), texts = read.map(x => x.text);
   const LEAD = 0.6, GAP = 0.55, blocks = texts.map(split);
   const load = b => b.reduce((n, w) => n + weigh(w) + pause(w), 0);
   const room = length - 2 * LEAD - GAP * (blocks.length - 1);
@@ -30,7 +31,7 @@ export function roughBlocks(script, length) {
   return blocks.map((words, i) => {
     const timed = words.map(w => { const a = t; t += weigh(w) * unit; const x = [a, t, w]; t += pause(w) * unit; return x; });
     t = timed.at(-1)[1] + GAP;
-    return { text: texts[i], hint: '', say: [], words: timed, phrases: guessPhrases(words), breaths: [], stress: [] };
+    return { text: texts[i], hint: '', say: [], words: timed, phrases: guessPhrases(words), breaths: [], stress: read[i].stress };
   });
 }
 
@@ -73,10 +74,12 @@ export function spread(block, text) {
   return out.map(l => l.join(' '));
 }
 
-/** The block with these lines. Phrases that did not change keep their times exactly. */
-export function relay(block, lines) {
+/** The stressed words of each phrase, counted from its start. */
+export const marksOf = b => linesOf(b).map((_, k) => { const mine = b.phrases.map((_, i) => i).filter(i => homeOf(b, i) === k); if (!mine.length) return []; const from = b.phrases[mine[0]], to = b.phrases[mine.at(-1) + 1] ?? b.words.length; return b.stress.filter(i => i >= from && i < to).map(i => i - from); });
+/** The block with these lines. Phrases that did not change keep their times exactly. marks: stressed words of a phrase where the reader has set them, else null. */
+export function relay(block, lines, marks) {
   const home = phraseList(block), used = lines.map((t, k) => k).filter(k => lines[k]);
-  if (!used.length || lines.every((t, k) => t === home[k].text)) return block;
+  if (!used.length || lines.every((t, k) => t === home[k].text && (!marks?.[k] || String(marks[k]) === String(marksOf(block)[k])))) return block;
   const words = [], phrases = [], of = [], breaths = [], stress = [], gaps = [];
   used.forEach((k, q) => {
     const h = home[k], next = home[k + 1], now = split(lines[k]), at = words.length, last = q === used.length - 1;
@@ -101,11 +104,12 @@ export function relay(block, lines) {
       now.forEach((_, j) => { if (!same.has(j)) return; const i = same.get(j) + h.from; if (block.breaths.includes(i)) breaths.push(at + j); if (block.stress.includes(i)) stress.push(at + j); });
       if (block.breaths.includes(h.from) && !breaths.includes(at)) breaths.push(at);
     }
+    if (marks?.[k]) stress.splice(0, Infinity, ...stress.filter(i => i < at), ...marks[k].filter(i => i >= 0 && i < now.length).map(i => i + at));
     for (let i = at + 1; i < words.length; i++) gaps.push((words[i - 1][1] + words[i][0]) / 2);
   });
   breaths.sort((a, b) => a - b);
   words.gaps = gaps;                                       // between phrases it is the edge of the window
-  return { ...block, text: words.map(w => w[2]).join(' '), lines, words, phrases, of, breaths, stress };
+  return { ...block, text: words.map(w => w[2]).join(' '), lines, marks, words, phrases, of, breaths, stress };
 }
 export const reword = (block, text) => text === block.text ? block : relay(block, spread(block, text));
 /** The phrase of the first script that a shown phrase belongs to. */

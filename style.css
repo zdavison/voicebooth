@@ -110,6 +110,15 @@ body:not(.wide) #lanes .lane { height: 46px; }
 #lanes .hear { z-index: 1; position: absolute; bottom: 0; width: 20px; height: 20px; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; display: grid; place-items: center; color: var(--soft); }
 #lanes .hear svg { width: 11px; height: 11px; }
 #lanes .hear:hover { color: var(--text); }
+/* A small x at the corner of a take. On a phone it has its own row, so that a finger does not delete instead of choosing. */
+#lanes .drop { position: absolute; z-index: 1; top: -4px; width: 18px; height: 20px; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; display: grid; place-items: center; color: var(--soft); }
+#lanes .drop svg { width: 11px; height: 11px; }
+#lanes .drop:hover { color: var(--text); }
+.wide #lanes .take span { padding-left: 18px; }
+body:not(.wide) #tracks[data-mode=edit] #laneHead { height: 90px; }
+body:not(.wide) #tracks[data-mode=edit] #lanes .lane { top: 44px; }
+body:not(.wide) #lanes .drop { top: 0; width: 44px; height: 44px; place-content: end start; padding: 0 0 6px 1px; }
+body:not(.wide) #lanes .drop svg { width: 14px; height: 14px; }
 #lanes .live { color: var(--rec); }
 #lanes button:hover { background: var(--panel); }
 .t1 { --c: var(--t1); } .t2 { --c: var(--t2); } .t3 { --c: var(--t3); } .t4 { --c: var(--t4); } .t5 { --c: var(--t5); }
@@ -129,7 +138,7 @@ button.phrase[aria-pressed=true] { background: var(--text); color: var(--bg); bo
 .nr { font-weight: 600; color: var(--soft); margin-right: .3em; }
 .stress { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .15em; }
 .pause:not(:last-child)::after { content: ""; display: inline-block; width: .3em; }
-[data-stage]:not([data-state=count]) #text .past { color: #7f92ad; }
+[data-stage]:not([data-state=wait]) #text .past { color: #7f92ad; }
 [data-stage] #text .word { background: var(--text); color: var(--bg); box-shadow: 0 0 0 .08em var(--text); }
 [aria-pressed=true].phrase .past { color: #56657c !important; }
 [aria-pressed=true].phrase .word { background: var(--bg) !important; color: var(--text) !important; }
@@ -141,15 +150,29 @@ button.phrase[aria-pressed=true] { background: var(--text); color: var(--bg); bo
 #now.bare b { width: 16px; height: 22px; top: -11px; }
 #now.bare { pointer-events: auto; touch-action: none; }
 #now.bare b::before { content: ""; position: absolute; inset: -14px -10px -14px -18px; }
-[data-state=rec] #now b, [data-state=count] #now b { visibility: hidden; }
+[data-state=rec] #now b, [data-state=wait] #now b { visibility: hidden; }
 #tracks[data-mode=read] #laneHead { height: 20px; }
 #tracks[data-mode=read] #scriptHead, #tracks[data-mode=read] small { display: none; }
 body:not(.wide) #tracks[data-mode=read] #lanes .lane { height: 18px; }
 .wide #tracks[data-mode=read] #laneHead { display: none; }
 
 /* A phrase with other words */
-.phrase[role=button] { cursor: pointer; }
+[data-mode=read] .phrase { cursor: pointer; }
+.pen { min-width: 0; min-height: 0; width: 26px; height: 24px; padding: 0; border: 0; background: none; color: var(--soft); }
+.pen svg { width: 15px; height: 15px; }
+.pen:hover { color: var(--text); }
+button.phrase + .pen { position: absolute; right: 2px; z-index: 1; }
+button.phrase[aria-pressed=true] + .pen { color: var(--bg); }
+.wide button.phrase { padding-right: 30px; }
+@media (hover: hover) { .wide .pen { opacity: 0; } .wide .phrase:hover + .pen, .wide .phrase:focus-visible + .pen, .wide .phrase[aria-pressed=true] + .pen, .pen:hover, .pen:focus { opacity: 1 !important; } }
+body:not(.wide) button.phrase { padding-bottom: 32px; }
+body:not(.wide) .pen { width: 44px; height: 44px; }
+body:not(.wide) button.phrase + .pen { right: 0; }
+div.phrase .pen { display: inline-flex; margin: -12px -11px -12px -8px; vertical-align: middle; }
+div.phrase .pen svg { width: 18px; height: 18px; }
+[data-state=wait] .pen, [data-state=rec] .pen, [data-state=film] .pen, [data-state=busy] .pen { visibility: hidden; }
 .phrase.aside { opacity: .38; }
+body:not(.wide) button.phrase.behind::after { position: absolute; left: 9px; bottom: 8px; margin: 0; }
 button.phrase.behind::after { content: "old words"; margin-left: auto; align-self: flex-end; padding: 0 4px; border: 1px solid; font-size: 12px; line-height: 16px; font-weight: 500; }
 #change { position: absolute; z-index: 6; top: 0; left: 0; right: 0; padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 10px max(10px, env(safe-area-inset-left)); background: var(--panel); border-bottom: 1px solid var(--text); user-select: text; -webkit-user-select: text; }
 #changeText { margin: 0 0 8px; padding: 8px; font-size: 21px; font-weight: 500; line-height: 1.22; resize: none; border-color: var(--text); }
@@ -159,8 +182,9 @@ button.phrase.behind::after { content: "old words"; margin-left: auto; align-sel
 #change[data-fit=tight] #gauge b { background: repeating-linear-gradient(90deg, transparent 0 3px, var(--panel) 3px 6px); }
 #change[data-fit=long] #gauge i { background: linear-gradient(90deg, var(--text) calc(66.667% / var(--need)), var(--bad) 0); }
 #changeFit { margin-top: 6px; }
-#changeSyl, #changePart { color: var(--soft); font-size: 14px; min-height: 1.35em; }
-#changeKeys { display: flex; gap: 6px; margin-top: 8px; }
+#changeNote { display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; }
+#changeNote, #changePart { color: var(--soft); font-size: 14px; min-height: 1.35em; }
+#changeKeys { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 #changeKeys button { padding: 0 10px; flex: none; }
 #changeSave { margin-left: auto; font-weight: 600; }
 #changeRecord { border-color: var(--rec); }
@@ -168,7 +192,6 @@ button.phrase.behind::after { content: "old words"; margin-left: auto; align-sel
 .wide #change { right: auto; display: flex; flex-wrap: wrap; gap: 10px; padding: 6px; border: 1px solid var(--text); }
 .wide #changeText { flex: none; margin: 0; padding: 4px 6px; font-size: 20px; }
 .wide #changeSide { flex: 1 0 300px; }
-.wide #editHere { display: none; }
 @media (max-width: 380px) { .comp .zoom { display: none; } }
 @media (max-height: 500px) and (orientation: landscape) { #change { display: grid; grid-template-columns: 1fr 300px; gap: 10px; } #changeText { margin: 0; } }
 
@@ -186,7 +209,8 @@ button.phrase.behind::after { content: "old words"; margin-left: auto; align-sel
 #message button { margin-left: 6px; }
 #line { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 #level { flex: 1; text-align: center; font-weight: 600; color: var(--bad); }
-[data-state=count] #level { color: var(--text); }
+[data-state=wait] #level { color: var(--text); }
+.wide[data-state=wait] #level:not(:empty) + #meter .lab { visibility: hidden; }
 #meter { display: none; align-items: center; gap: 8px; }
 #meter b { position: relative; width: 132px; height: 14px; overflow: hidden; background: linear-gradient(90deg, var(--text) 0 80%, var(--bad) 0); }
 #meter i { position: absolute; inset: 0; background: var(--line); transform-origin: right; }
@@ -199,7 +223,9 @@ button.phrase.behind::after { content: "old words"; margin-left: auto; align-sel
 #record svg { width: 24px; height: 24px; }
 #record:disabled { opacity: .5; }
 #record[data-does=play], #record[data-does=pause], #record[data-does=halt] { background: var(--panel) !important; color: var(--text) !important; border-color: var(--text) !important; }
-[data-state=count] #recordText { font-size: 26px; }
+#record[data-does=begin] { position: relative; background: var(--panel) !important; color: var(--text) !important; }
+#record[data-does=begin] svg { color: var(--rec); }
+#record[data-does=begin]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: var(--rec); transform: scaleX(var(--level, 0)); }
 #listen[hidden], #next[hidden] { display: flex !important; visibility: hidden; }
 
 /* Phone: two screens beside each other, record and takes */

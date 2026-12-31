@@ -21,9 +21,9 @@ for (const [pace, slow, block, way = 'direct'] of cases) test(`picture and sound
       await c.resume();
       o.frequency.value = 3000; g.gain.value = 0; o.connect(g).connect(d); o.start();
       window.marks = [];
-      let last = 0;
+      let last = 0, since = 0;                             // the film needs a moment to reach the voice
       const frame = (_, m) => {
-        if (!v.paused && document.body.dataset.state === 'rec' && m.mediaTime - last > 0.7) {
+        if (!v.paused && document.body.dataset.state === 'rec' && m.mediaTime - last > 0.7 && performance.now() - (since ||= performance.now()) > 700) {
           last = m.mediaTime;
           window.marks.push(last);
           setTimeout(() => { g.gain.value = 0.5; setTimeout(() => { g.gain.value = 0; }, 150); }, Math.max(0, m.expectedDisplayTime - performance.now()));
@@ -48,7 +48,7 @@ for (const [pace, slow, block, way = 'direct'] of cases) test(`picture and sound
   const x = readWav(Buffer.from(await (await zip.get(info.blocks[block].take.file)()).arrayBuffer())).x;
   const starts = [];
   for (let i = 0, quiet = 9999; i < x.length; i++) { if (Math.abs(x[i]) > 0.05) { if (quiet > 9600) starts.push(i / 48000); quiet = 0; } else quiet++; }
-  const from = Math.max(0, info.blocks[block].film[0] - 0.5), marks = await page.evaluate(() => window.marks);
+  const from = info.blocks[block].take.film_starts, marks = await page.evaluate(() => window.marks);
   const off = starts.map(a => { const film = from + (a - 0.5) * pace / 100, m = marks.reduce((p, q) => Math.abs(q - film) < Math.abs(p - film) ? q : p); return (film - m) / pace * 1e5; });
   t.diagnostic('sound after picture, ms: ' + off.map(o => o.toFixed(0)).join(', '));
   assert.ok(off.length >= 4);

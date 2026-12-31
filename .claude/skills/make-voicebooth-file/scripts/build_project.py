@@ -322,6 +322,23 @@ def guess_phrases(words):
     return sorted(set(out))
 
 
+MARK = re.compile(r"(?<![^\W_])(?<!_)_(?=[^\s_])([^_]*[^\s_])_(?!\w)")
+
+
+def unmark(text):
+    """A script may mark stressed words as _word_. Returns the words without the marks, and the numbers of the stressed ones."""
+    text, plain, spans, at = " ".join(text.split()), "", [], 0
+    for m in MARK.finditer(text):
+        plain += text[at:m.start()]
+        spans.append((len(plain), len(plain) + len(m[1])))
+        plain += m[1]
+        at = m.end()
+    plain += text[at:]
+    stress = [i for i, w in enumerate(re.finditer(r"\S+", plain))
+              if any(re.search(r"[^\W_]", plain[max(a, w.start()):max(a, min(z, w.end()))]) for a, z in spans)]
+    return plain.split(), stress
+
+
 def read_sheet(path):
     """Reading sheet: table rows | number | what to say | how it should feel |, and name notes."""
     text = Path(path).read_text("utf-8")
@@ -389,7 +406,8 @@ def build(cfg, base, out=None):
     video, script = path("video"), path("script")
     if not script:
         fail("a script is needed")
-    texts = [" ".join(b.split()) for b in re.split(r"\n\s*\n", script.read_text("utf-8-sig").replace("\r", "")) if b.strip()]
+    read = [unmark(b) for b in re.split(r"\n\s*\n", script.read_text("utf-8-sig").replace("\r", "")) if b.strip()]
+    texts, marked = [" ".join(w) for w, _ in read], [s for _, s in read]
     if not texts:
         fail("the script is empty")
     blocks = [t.split() for t in texts]
@@ -429,6 +447,7 @@ def build(cfg, base, out=None):
     result = []
     for i, (words, phrases) in enumerate(placed):
         breaths, stress, say = apply_sheet(rows[i][0], blocks[i]) if rows else ([], [], [])
+        stress = marked[i] or stress                             # _word_ in the script counts more than the sheet
         say += [[k, v] for k, v in names.items() if re.search(r"(?<!\w)" + re.escape(k) + r"(?!\w)", texts[i], re.I)]
         result.append({"text": texts[i], "hint": hints[i] if hints else "", "say": say,
                        "words": [[round(s, 3), round(e, 3), w] for s, e, w in words],
@@ -488,8 +507,8 @@ def main():
     if a.wpm:
         cfg["wpm"] = a.wpm
     out = build(cfg, base, a.out)
-    import check_project
     print()
+    import check_project
     sys.exit(check_project.report(out, base / Path(cfg["script"]).expanduser()))
 
 

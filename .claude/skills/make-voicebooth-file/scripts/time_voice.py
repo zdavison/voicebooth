@@ -9,7 +9,7 @@ The words it hears may differ from the script. build_project.py keeps the script
 """
 import argparse, json, subprocess
 from pathlib import Path
-from build_project import ffmpeg
+from build_project import ffmpeg, unmark
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("sound", help="any sound or video file")
@@ -23,7 +23,7 @@ import numpy
 from faster_whisper import WhisperModel
 # ffmpeg reads the sound, so any file works and the recogniser needs no reader of its own.
 pcm = subprocess.run([ffmpeg(), "-v", "error", "-i", a.sound, "-ac", "1", "-ar", "16000", "-f", "f32le", "-"], stdout=subprocess.PIPE, check=True).stdout
-hint = " ".join(Path(a.script).read_text("utf-8-sig").split())[:600] if a.script else None
+hint = " ".join(unmark(Path(a.script).read_text("utf-8-sig"))[0])[:600] if a.script else None
 segments, info = WhisperModel(a.model, device="cpu", compute_type="int8").transcribe(
     numpy.frombuffer(pcm, numpy.float32), language=a.language, word_timestamps=True, initial_prompt=hint, condition_on_previous_text=False)
 words = [[round(float(w.start), 3), round(float(w.end), 3), w.word.strip()] for s in segments for w in s.words if w.word.strip()]
