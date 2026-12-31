@@ -1,9 +1,18 @@
 // Browser storage: the opened projects, what is known about each take, the sound of each take, and settings.
 // The sound is kept apart, so that a phone does not hold every take in memory.
-let open;
-const db = () => open ??= new Promise((ok, no) => {
+let open, blocked = false, free;
+/** The storage waits as long as a tab with an older version of the page is open. */
+export class Blocked extends Error {}
+/** Resolves when that tab is closed. */
+export const unblocked = () => blocked ? new Promise(ok => { const before = free; free = () => { before?.(); ok(); }; }) : Promise.resolve();
+/** Nothing may wait without end. */
+export const within = (ms, promise, text = 'This took too long.') => { let late; return Promise.race([promise, new Promise((_, no) => { late = setTimeout(() => no(new Error(text)), ms); })]).finally(() => clearTimeout(late)); };
+
+// One request only: a second one would wait silently behind a blocked first one.
+const request = () => open ??= new Promise((ok, no) => {
   const q = indexedDB.open('voicebooth', 2);
   q.onupgradeneeded = e => {
+    blocked = false;
     const d = q.result, tx = q.transaction;
     if (e.oldVersion < 1) {
       d.createObjectStore('projects', { keyPath: 'id' });
@@ -19,17 +28,23 @@ const db = () => open ??= new Promise((ok, no) => {
       at.continue();
     };
   };
-  q.onsuccess = () => { q.result.onversionchange = () => { q.result.close(); open = null; }; ok(q.result); };
-  q.onerror = () => no(q.error);
-  q.onblocked = () => no(new Error('Close the other voicebooth tabs, then open this page again.'));
+  q.onsuccess = () => { blocked = false; free?.(); free = null; q.result.onversionchange = () => { q.result.close(); open = null; }; ok(q.result); };
+  q.onerror = () => { blocked = false; no(q.error); };
+  q.onblocked = () => { blocked = true; stop.forEach(f => f()); stop.clear(); };
 }).catch(e => { open = null; throw e; });
+const stop = new Set();
+function db() {
+  if (blocked) return Promise.reject(new Blocked());
+  const wait = request();
+  return within(20000, new Promise((ok, no) => { const f = () => no(new Blocked()); stop.add(f); wait.then(ok, no).finally(() => stop.delete(f)); }));
+}
 
 async function run(stores, mode, work) {
   const tx = (await db()).transaction(stores, mode), req = work(tx);
-  return new Promise((ok, no) => {
+  return within(15000, new Promise((ok, no) => {
     tx.oncomplete = () => ok(req?.result);
     tx.onerror = tx.onabort = () => no(tx.error || new Error('storage failed'));
-  });
+  }));
 }
 export const put = (store, value) => run(store, 'readwrite', t => t.objectStore(store).put(value));
 export const get = (store, id) => run(store, 'readonly', t => t.objectStore(store).get(id));

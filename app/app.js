@@ -1,9 +1,9 @@
-import { readZip, writeZip } from './zip.js?v=3';
-import { RATE, encodeWav, decodeWav, analyse, join } from './sound.js?v=3';
-import { tidy, roughBlocks, reword, phraseList, keyOf } from './text.js?v=3';
-import * as store from './store.js?v=3';
-import { Mic, IOS, PHONE, APPLE, soundFor } from './mic.js?v=3';
-import { Player, seek } from './player.js?v=3';
+import { readZip, writeZip } from './zip.js?v=5';
+import { RATE, encodeWav, decodeWav, analyse, join } from './sound.js?v=5';
+import { tidy, roughBlocks, reword, phraseList, keyOf } from './text.js?v=5';
+import * as store from './store.js?v=5';
+import { Mic, IOS, PHONE, APPLE, soundFor } from './mic.js?v=5';
+import { Player, seek } from './player.js?v=5';
 
 const $ = id => document.getElementById(id);
 const LEAD = 0.5;          // seconds of film before the first word of a block
@@ -42,10 +42,11 @@ function clip(i) {
 
 /* ---------- Opening a project ---------- */
 
-async function loadProject(file, demo = false) {
+/** `job.off` is set when the user cancels. `job.unsaved` opens without the storage. */
+async function loadProject(file, job = {}) {
   let files, p;
   try {
-    file = new Blob([await file.arrayBuffer()]);          // own copy: a phone may remove the picked file later
+    file = new Blob([await store.within(60000, file.arrayBuffer())]);          // own copy: a phone may remove the picked file later
     files = await readZip(file);
     p = JSON.parse(await (await files.get('project.json')()).text());
   } catch { throw new Error('This is not a voicebooth project file.'); }
@@ -58,9 +59,9 @@ async function loadProject(file, demo = false) {
     const first = { hint: '', say: [], breaths: [], stress: [], ...b };
     return { key: keyOf(b.text) + (n > 1 ? '-' + n : ''), first, now: first, takes: [], chosen: null, byHand: false };
   });
-  const next = { ...p, blocks, old: [], file, demo };
-  saving = true;
-  try {
+  const next = { ...p, blocks, old: [], file };
+  let keep = !job.unsaved;
+  if (keep) try {
     const [saved, takes] = [await store.get('state', p.id), await store.takesOf(p.id)];
     for (const t of takes.sort((a, b) => a.made - b.made)) (blocks.find(b => b.key === t.block)?.takes ?? next.old).push(t);
     for (const b of blocks) {
@@ -70,7 +71,8 @@ async function loadProject(file, demo = false) {
       b.byHand = !!s?.byHand;
     }
     speed = saved?.speed || 1;
-  } catch { saving = false; }
+  } catch (e) { if (e instanceof store.Blocked) throw e; keep = false; }
+  if (job.off) return;
   // The video must play here before anything else is shown.
   const link = URL.createObjectURL(clipBlob);
   await new Promise((ok, no) => {
@@ -80,6 +82,8 @@ async function loadProject(file, demo = false) {
     video.src = link;
     video.load();
   }).catch(e => { URL.revokeObjectURL(link); throw e; });
+  if (job.off) { URL.revokeObjectURL(link); video.removeAttribute('src'); return; }
+  saving = keep;
   video.onerror = null;
   video.onloadedmetadata = place;
   if (saving) try {
@@ -110,7 +114,7 @@ async function rescue(at) {
   const p = project;
   if (!p || p.rescued) return;
   p.rescued = true;
-  const data = await new Promise(ok => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = () => ok(''); f.readAsDataURL(p.videoBlob); });
+  const data = await new Promise(ok => { setTimeout(ok, 15000, ''); const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = () => ok(''); f.readAsDataURL(p.videoBlob); });
   if (project !== p || !data) return;
   const back = video.currentTime, pace = video.playbackRate;
   await new Promise(ok => { video.addEventListener('loadedmetadata', ok, { once: true }); setTimeout(ok, 4000); video.src = data; video.load(); });
@@ -138,17 +142,37 @@ async function reopen() {
   let id;
   try { id = sessionStorage.voicebooth; delete sessionStorage.voicebooth; } catch {}
   if (!id) return;
-  body.classList.add('loading');
-  try { const p = await store.get('projects', id); if (p) await loadProject(store.fileOf(p)); } catch {}
-  body.classList.remove('loading');
+  await open(async () => { const p = await store.get('projects', id); if (!p) throw new Error('Open the file again.'); return store.fileOf(p); });
 }
 
-async function open(file) {
+let opening = null;
+/** Opens what `get` returns. It shows that it works, can be cancelled, and ends with the project or with a message. */
+async function open(get, unsaved = false) {
+  opening && (opening.off = true);
+  const job = opening = { unsaved };
   startError('');
   body.classList.add('loading');
-  try { await loadProject(file); } catch (e) { startError(e.message); } finally { body.classList.remove('loading'); }
+  const slow = setTimeout(() => { $('opening').hidden = false; }, 700);
+  try {
+    const stopped = new Promise((_, no) => { job.stop = () => { job.off = true; no(null); }; });
+    const work = Promise.resolve(typeof get === 'function' ? get() : get).then(f => { if (!job.off) return loadProject(f, job); });
+    work.catch(() => {});
+    await Promise.race([store.within(90000, work, 'The file did not open in time. Load the page again.'), stopped]);
+  } catch (e) {
+    job.off = true;
+    if (e instanceof store.Blocked) waitForTab(job, get); else if (e) startError(e.message);
+  } finally {
+    clearTimeout(slow);
+    if (opening === job) { body.classList.remove('loading'); $('opening').hidden = true; }
+  }
 }
-function startError(text) { $('startError').hidden = !text; $('startError').textContent = text; }
+/** An older version of the page in another tab holds the storage. Goes on by itself when that tab is closed. */
+function waitForTab(job, get) {
+  startError('voicebooth is open in another tab. Close that tab to go on. ', ...(get ? [node('button', { textContent: 'Open without saving', onclick: () => open(get, true) })] : []));
+  store.unblocked().then(() => { if (opening !== job || body.dataset.view !== 'start') return; startError(''); showRecent(); if (get) open(get); });
+}
+$('openStop').onclick = () => opening?.stop();
+function startError(text, ...extra) { $('startError').hidden = !text; $('startError').replaceChildren(text, ...extra); }
 
 async function showRecent() {
   try {
@@ -157,7 +181,7 @@ async function showRecent() {
       const n = takes.filter(t => t.project === p.id).length;
       return node('li', {}, node('button', { onclick: () => open(store.fileOf(p)) }, node('span', { className: 'name', textContent: p.title }), node('small', { textContent: n === 1 ? '1 take' : n + ' takes' })));
     }));
-  } catch { $('recent').replaceChildren(); }
+  } catch (e) { $('recent').replaceChildren(); if (e instanceof store.Blocked && !opening) waitForTab(null, null); }
 }
 
 async function saveState() {
@@ -371,6 +395,7 @@ async function startMic(id) {
   if (problem) { say(problem); return false; }
   setState('busy');
   say('');
+  const ask = setTimeout(() => { if (state === 'busy') say('Allow the microphone.'); }, 1000);
   try {
     let wanted = id;
     try { wanted ??= localStorage.voiceboothMic; } catch {}
@@ -389,7 +414,7 @@ async function startMic(id) {
     armed = false;
     say(Mic.explain(e));
     return false;
-  } finally { setState('idle'); }
+  } finally { clearTimeout(ask); if ($('message').textContent === 'Allow the microphone.') say(''); setState('idle'); }
 }
 /** Keeps the screen on. The phone ends this whenever the page is hidden, so it is asked again before each take. */
 async function stayAwake() {
@@ -637,7 +662,7 @@ async function guideSamples() {
   if (!project.guide) return null;
   if (!guideTrack) try {
     const ctx = new OfflineAudioContext(1, 1, RATE);
-    guideTrack = (await ctx.decodeAudioData(await project.videoBlob.arrayBuffer())).getChannelData(0);
+    guideTrack = (await store.within(20000, ctx.decodeAudioData(await project.videoBlob.arrayBuffer()))).getChannelData(0);
   } catch { guideTrack = new Float32Array(0); }
   return guideTrack.length ? guideTrack : null;
 }
@@ -923,9 +948,9 @@ document.fonts?.ready.then(place);
 
 $('openFile').onclick = () => $('projectInput').click();
 $('projectInput').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) open(f); };
-$('tryDemo').onclick = async () => {
-  try { const r = await fetch('demo/demo.voicebooth'); if (!r.ok) throw 0; await open(await r.blob()); } catch { startError('The demo did not load. Are you online?'); }
-};
+$('tryDemo').onclick = () => open(async () => {
+  try { const r = await fetch('demo/demo.voicebooth', { signal: AbortSignal.timeout?.(30000) }); if (!r.ok) throw 0; return await r.blob(); } catch { throw new Error('The demo did not load. Are you online?'); }
+});
 $('usePlain').onclick = () => { $('plainError').hidden = true; $('plain').showModal(); };
 $('plainFile').onchange = async e => { const f = e.target.files[0]; if (f) $('plainText').value = await f.text(); };
 $('plainGo').onclick = async () => {

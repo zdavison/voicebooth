@@ -1,6 +1,6 @@
 // Plays samples together with a silent video. The sound is the clock, the video follows it.
-import { RATE } from './sound.js?v=3';
-import { soundFor } from './mic.js?v=3';
+import { RATE } from './sound.js?v=5';
+import { soundFor } from './mic.js?v=5';
 
 export class Player {
   constructor(video) { this.video = video; }

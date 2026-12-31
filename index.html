@@ -11,8 +11,8 @@
 <meta name="description" content="Record a voiceover in time with a film, one block of the script at a time.">
 <meta name="format-detection" content="telephone=no">
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=3">
-<script type="module" src="app/app.js?v=3"></script>
+<link rel="stylesheet" href="style.css?v=5">
+<script type="module" src="app/app.js?v=5"></script>
 </head>
 <body data-view="start" data-state="idle">
 <noscript>voicebooth needs JavaScript.</noscript>
@@ -34,6 +34,7 @@
   <h1>voicebooth</h1>
   <ul id="recent" class="rows"></ul>
   <p id="startError" role="alert" hidden></p>
+  <p id="opening" role="status" hidden>Opening <button id="openStop">Cancel</button></p>
   <button id="openFile" class="solid">Open voicebooth file</button>
   <div class="pair"><button id="tryDemo">Demo</button><button id="usePlain">New project</button></div>
   <!-- No accept filter: phones grey out endings they do not know. -->

@@ -28,6 +28,8 @@ h1 { font-size: 22px; font-weight: 700; margin-bottom: auto; }
 #start .pair { display: flex; justify-content: space-between; margin: 12px -8px 0; }
 #start .rows { margin: 24px 0; }
 #startError { margin-bottom: 16px; }
+#startError button, #opening button { text-decoration: underline; text-underline-offset: 3px; }
+body.loading #opening { opacity: 1 !important; pointer-events: auto !important; }
 body[data-view=start] #booth, body[data-view=booth] #start { display: none; }
 
 /* Rows: the list on the start screen and in every box */
