@@ -11,8 +11,8 @@
 <meta name="description" content="Record a voiceover in time with a film, one block of the script at a time.">
 <meta name="format-detection" content="telephone=no">
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=11">
-<script type="module" src="app/app.js?v=11"></script>
+<link rel="stylesheet" href="style.css?v=12">
+<script type="module" src="app/app.js?v=12"></script>
 </head>
 <body data-view="start" data-state="idle">
 <noscript>voicebooth needs JavaScript.</noscript>
@@ -93,10 +93,10 @@
   <section id="side" aria-label="Notes"><ol id="sideParts" class="rows"></ol></section>
 </main>
 <form id="change" hidden aria-label="Rewrite phrase">
-  <textarea id="changeText" rows="1" spellcheck="true" enterkeyhint="done" aria-label="Words of this phrase" aria-describedby="changeFit changePart"></textarea>
+  <textarea id="changeText" rows="1" spellcheck="true" enterkeyhint="done" aria-label="Words of this phrase" aria-describedby="changeFit changeSyl changePart"></textarea>
   <div id="changeSide">
     <div id="gauge" aria-hidden="true"><i></i><b></b></div>
-    <p id="changeFit"></p><p id="changePart"></p>
+    <p id="changeFit"></p><p id="changeSyl"></p><p id="changePart"></p>
     <div id="changeKeys"><button type="button" id="changeCancel" aria-label="Cancel" title="Cancel (Esc)"><svg aria-hidden="true"><use href="#i-close"/></svg></button><button type="button" id="changeWas">Original</button><button id="changeSave" title="Save (Enter)">Save</button><button type="button" id="changeRecord" title="Save and record only this phrase (Ctrl Enter)"><svg aria-hidden="true"><use href="#i-record"/></svg>Record</button></div>
   </div>
 </form>

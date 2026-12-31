@@ -1,18 +1,18 @@
-import { readZip, writeZip } from './zip.js?v=11';
-import { RATE, encodeWav, decodeWav, analyse, join } from './sound.js?v=11';
-import { tidy, roughBlocks, reword, relay, linesOf, windowOf, homeOf, alike, phraseList, keyOf } from './text.js?v=11';
-import { judge } from './fit.js?v=11';
-import { align } from './align.js?v=11';
-import { match } from './match.js?v=11';
-import { whole, without, pieces, render, ties, toTake, toFilm, put, move, split, snap, takeAt, same, gapsOf, History } from './comp.js?v=11';
-import { Wave } from './wave.js?v=11';
-import { Tracks } from './tracks.js?v=11';
-import * as store from './store.js?v=11';
-import { Mic, IOS, PHONE, APPLE, soundFor } from './mic.js?v=11';
-import { Player, seek } from './player.js?v=11';
+import { readZip, writeZip } from './zip.js?v=12';
+import { RATE, encodeWav, decodeWav, analyse, join } from './sound.js?v=12';
+import { tidy, roughBlocks, reword, relay, linesOf, windowOf, homeOf, alike, phraseList, keyOf } from './text.js?v=12';
+import { judge } from './fit.js?v=12';
+import { align } from './align.js?v=12';
+import { match } from './match.js?v=12';
+import { whole, without, pieces, render, ties, toTake, toFilm, put, move, split, snap, takeAt, same, gapsOf, History } from './comp.js?v=12';
+import { Wave } from './wave.js?v=12';
+import { Tracks } from './tracks.js?v=12';
+import * as store from './store.js?v=12';
+import { Mic, IOS, PHONE, APPLE, soundFor } from './mic.js?v=12';
+import { Player, seek } from './player.js?v=12';
 
 // Right after an update a browser may still hold the old index.html and run it with this new program. Then the page is loaded fresh, once.
-const VERSION = '11';
+const VERSION = '12';
 if (new URL(import.meta.url).searchParams.get('v') !== VERSION) {
   let tried; try { tried = sessionStorage.fresh; sessionStorage.fresh = VERSION; } catch { tried = VERSION; }
   if (tried !== VERSION) { await fetch(location.pathname, { cache: 'reload' }).catch(() => {}); location.reload(); await new Promise(() => {}); }
@@ -1347,8 +1347,10 @@ function weighChange() {
   const long = project.film_fixed ? 'too long for the film' : 'too long', name = x => x.state === 'long' ? long : STATES[x.state];
   $('change').dataset.fit = one.state;
   $('gauge').style.setProperty('--need', Math.min(1, one.ratio / 1.5));
-  $('changeFit').replaceChildren(text ? `${one.syl} of ${one.room} syllables, ` : 'This phrase is left out', ...(text ? [node('strong', { textContent: name(one) })] : []));
-  $('changePart').textContent = b.first.phrases.length > 1 ? `Whole part: ${all.syl} of ${all.room}, ${name(all)}` : '';
+  const time = x => `${x.need.toFixed(1)} of ${x.slot.toFixed(1)} s, `;
+  $('changeFit').replaceChildren(text ? time(one) : 'This phrase is left out', ...(text ? [node('strong', { textContent: name(one) })] : []));
+  $('changeSyl').textContent = one.syl + (one.syl === 1 ? ' syllable' : ' syllables') + (text === first ? '' : `, was ${one.was}`);
+  $('changePart').textContent = b.first.phrases.length > 1 ? `Whole part: ${time(all)}${name(all)}` : '';
   $('changeWas').hidden = text === first;
   $('changeWas').title = `Back to \u201c${first}\u201d`;
   const box = $('changeText'); box.style.height = 'auto'; box.style.height = Math.min(box.scrollHeight + 2, wide.matches ? 160 : 118) + 'px';
@@ -1362,7 +1364,7 @@ function placeChange() {
   if (e.parentNode !== home) { const at = document.activeElement === $('changeText'); home.append(e); if (at) $('changeText').focus({ preventScroll: true }); }
   if (!on) { e.style.cssText = ''; return; }
   const row = tracks.rows.find(r => r.block === current && r.home === change.k), y = row ? parseFloat(row.style.top) : 0;
-  Object.assign(e.style, { left: tracks.text.style.left, width: Math.min(540, tracks.roll.clientWidth - parseFloat(tracks.text.style.left) - 4) + 'px' });
+  Object.assign(e.style, { left: tracks.text.style.left, width: Math.min(tracks.script + 350, tracks.roll.clientWidth - parseFloat(tracks.text.style.left) - 4) + 'px' });          // the numbers go under the words where both do not fit
   $('changeText').style.width = tracks.script + 'px';
   e.style.top = Math.max(0, Math.min(y, $('sheet').offsetHeight - e.offsetHeight)) + 'px';
   const roll = $('roll'), top = parseFloat(e.style.top); if (top < roll.scrollTop) roll.scrollTop = top; else if (top + e.offsetHeight > roll.scrollTop + roll.clientHeight) roll.scrollTop = top + e.offsetHeight - roll.clientHeight;

@@ -1,6 +1,6 @@
 // Plays samples together with a silent video. The sound is the clock, the video follows it.
-import { RATE } from './sound.js?v=11';
-import { soundFor } from './mic.js?v=11';
+import { RATE } from './sound.js?v=12';
+import { soundFor } from './mic.js?v=12';
 
 const LEAD = 0.03, CROSS = 0.012, UP = Float32Array.from({ length: 33 }, (_, i) => Math.sin(i / 32 * Math.PI / 2)), DOWN = UP.map((_, i) => UP[32 - i]);
 const SAME = { film: t => t, moment: t => t };
@@ -28,8 +28,9 @@ export class Player {
     const first = map(from);
     await seek(v, first.at);
     if (this.run !== run) return;
-    const start = this.ctx.currentTime + 0.08;
-    run.voice = this.voice(samples, start, from);
+    const voice = this.voice(samples), start = this.ctx.currentTime + 0.08;
+    voice.start(start, from);
+    run.voice = voice;
     run.start = start - from;
     const step = () => {
       if (this.run !== run) return;
@@ -52,13 +53,12 @@ export class Player {
     };
     step();
   }
-  /** One sound with its own volume, from a moment inside it. */
-  voice(samples, when, from) {
+  /** One sound with its own volume. Copying a long take takes time, so this comes before the moment of its start is set. */
+  voice(samples) {
     const buf = this.ctx.createBuffer(1, Math.max(1, samples.length), RATE), src = this.ctx.createBufferSource(), gain = this.ctx.createGain();
     buf.copyToChannel(samples, 0);
     src.buffer = buf; src.connect(gain).connect(this.out());
-    src.start(when, Math.max(0, from));
-    return { src, gain };
+    return { src, gain, start: (when, from) => src.start(when, Math.max(0, from)) };
   }
   out() { return this.ctx.destination; }
   /**
@@ -68,9 +68,10 @@ export class Player {
     const run = this.run;
     if (!run?.voice) return false;                         // not started yet
     if (run.next) { run.later = [samples, map, ontime, onend, place]; return true; }
-    const when = this.ctx.currentTime + LEAD, from = place.moment(run.place.film(when - run.start)), length = samples.length / RATE;
+    const voice = this.voice(samples), when = this.ctx.currentTime + LEAD, from = place.moment(run.place.film(when - run.start)), length = samples.length / RATE;
     if (!(from >= 0 && from < length - 0.05)) return false;
-    const old = run.voice, voice = this.voice(samples, when, from);
+    const old = run.voice;
+    voice.start(when, from);
     old.gain.gain.setValueCurveAtTime(DOWN, when, CROSS);
     voice.gain.gain.setValueAtTime(0, 0); voice.gain.gain.setValueCurveAtTime(UP, when, CROSS);
     old.src.stop(when + CROSS + 0.01);

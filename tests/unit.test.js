@@ -65,12 +65,15 @@ test('a rewritten phrase leaves the others and all edges where they are', async 
 });
 test('numbers as they are spoken, syllables, and what fits', () => {
   for (const [a, b] of [['1940s', 'nineteen forties'], ['1954,', 'nineteen fifty four'], ['312', 'three hundred and twelve'], ['49%', 'forty nine percent'], ['3rd', 'third'], ['2,500', 'two thousand five hundred'], ['UK', 'u. k.'], ['well-known', 'well known']]) assert.equal(spoken(a), b);
-  for (const [w, n] of [['captain', 2], ['every', 2], ['photographer', 4], ['walked', 1], ['wanted', 2], ['table', 2], ['the', 1], ['electricity', 5], ['caf\u00e9', 2]]) assert.equal(syllables(w), n, w);
+  for (const [w, n] of [['captain', 2], ['every', 2], ['photographer', 4], ['walked', 1], ['wanted', 2], ['table', 2], ['nineteen', 2], ['ninety', 2], ['hundred', 2], ['every', 2], ['vegetables', 3], ['forever', 3], ['basement', 2], ['warehouse', 2], ['wavering', 3], ['the', 1], ['electricity', 5], ['caf\u00e9', 2]]) assert.equal(syllables(w), n, w);
   const film = [{ text: 'It has no captain,', length: 1.2, pause: 0.3 }, { text: 'only a crease.', length: 0.9, pause: 0.5 }], is = (a, b, more) => judge({ film, lines: [a, b], ...more });
   const same = is('It has no captain,', 'only a crease.');
   assert.deepEqual([...same.phrases.map(p => p.state), same.part.state], ['fits', 'fits', 'fits']);
   const long = is('It has no captain and no crew of any kind,', 'only a crease.');
-  assert.equal(long.phrases[0].state, 'long'); assert.ok(long.phrases[0].syl > long.phrases[0].room); assert.equal(long.phrases[1].state, 'fits');
+  assert.equal(long.phrases[0].state, 'long'); assert.equal(long.phrases[0].slot, same.phrases[0].slot); assert.deepEqual([same.phrases[0].syl, same.phrases[0].was, same.phrases[0].need, same.phrases[0].slot], [5, 5, 1.2, 1.4]);
+  // Letter by letter: the time there is stays, and numbers and state agree.
+  const all = 'It has no captain and no crew of any kind, not in 1954';
+  for (let i = 1; i <= all.length; i++) { const v = is(all.slice(0, i), 'only a crease.'); for (const x of [v.phrases[0], v.part]) assert.equal(x.state, x.need <= x.slot ? 'fits' : x.need <= x.slot * 1.2 + 1e-9 ? 'tight' : 'long'); assert.equal(v.phrases[0].slot, 1.4); } assert.equal(long.phrases[1].state, 'fits');
   // A slow reader has more time as long as the film can stretch, and too little if it cannot.
   const heard = [{ k: 0, text: film[0].text, length: 2, pause: 0.3, used: true }, { k: 1, text: film[1].text, length: 1.5, pause: 0.4, used: true }];
   assert.equal(is('It has no captain,', 'only a crease.', { heard }).part.state, 'fits');

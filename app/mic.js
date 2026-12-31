@@ -1,5 +1,5 @@
 // The microphone: opened once, always listening for the level, cut into takes by time.
-import { resample } from './sound.js?v=11';
+import { resample } from './sound.js?v=12';
 
 const UA = navigator.userAgent;
 export const IOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);

@@ -40,7 +40,7 @@ export function spoken(word) {
     .flatMap(x => /^\p{Lu}{2,3}$/u.test(x) || /^[B-DF-HJ-NP-TV-XZ]{2,5}$/.test(x) ? x.split('').map(l => l === 'W' ? 'doubleyou' : l.toLowerCase() + '.') : [x.toLowerCase()]).join(' ');
 }
 
-const ODD = { people: 2, every: 2, business: 2, evening: 2, different: 2, several: 2, camera: 2, chocolate: 2, vegetable: 3, vegetables: 3, once: 1, someone: 2, something: 2, sometimes: 2, somewhere: 2, area: 3, idea: 3, being: 2, seeing: 2, doing: 2, going: 2, science: 2, quiet: 2, poem: 2, lion: 2, giant: 2, create: 2, created: 3, usually: 4, actually: 4, really: 2, real: 1, maybe: 2, whole: 1, eye: 1, eyes: 1, queue: 1, the: 1, recipe: 3, beloved: 3, doubleyou: 3, cafe: 2, quietly: 3, does: 1, goes: 1, shoes: 1, treaty: 2, wednesday: 2, rhythm: 2, soldier: 2, soldiers: 2, diet: 2, client: 2, clients: 2 };
+const ODD = { ninety: 2, hundred: 2, sacred: 2, naked: 2, wicked: 2, hatred: 2, forever: 3, pineapple: 3, people: 2, every: 2, business: 2, evening: 2, different: 2, several: 2, camera: 2, chocolate: 2, vegetable: 3, vegetables: 3, once: 1, someone: 2, something: 2, sometimes: 2, somewhere: 2, area: 3, idea: 3, being: 2, seeing: 2, doing: 2, going: 2, science: 2, quiet: 2, poem: 2, lion: 2, giant: 2, create: 2, created: 3, usually: 4, actually: 4, really: 2, real: 1, maybe: 2, whole: 1, eye: 1, eyes: 1, queue: 1, the: 1, recipe: 3, beloved: 3, doubleyou: 3, cafe: 2, quietly: 3, does: 1, goes: 1, shoes: 1, treaty: 2, wednesday: 2, rhythm: 2, soldier: 2, soldiers: 2, diet: 2, client: 2, clients: 2 };
 /** Syllables of one spoken word. */
 export function syllables(word) {
   const w = word.toLowerCase().replace(/'/g, '');
@@ -49,6 +49,7 @@ export function syllables(word) {
   let x = w.normalize('NFD').replace(/\p{M}/gu, '').replace(/^y(?=[aeiou])/, 'j').replace(/^every/, 'evry');
   if (w === w.normalize('NFD') && /^[a-z]+$/.test(w)) {    // silent letters of English, only for words without accents
     x = x.replace(/^(some|fore|there|where|here|more|like|life|time|home|house|made|make|side|fire|wire)(?=[a-z]{2})/, m => m.slice(0, -1));
+    x = x.replace(/^(nine|white|grape|base|ware|pine|face|space|stone|smoke|cake|safe|bone|nose|name|game|gate|love|note|state|store|shore|whole|wave|knife|cheese|horse|house|race|lake|snake)(?=[bcdfghjklmpqstvwz][a-z])/, m => m.slice(0, -1));
     x = x.replace(/([^aeiouy])e(?=(ly|ful|fully|less|ness|ment|ments)$)/, '$1');
     x = x.replace(/gue(?=s?$)/, 'g').replace(/que(?=s?$)/, 'k');
     if (!/([^aeiouyl]l|[tb]r)es?$/.test(x)) {
@@ -81,19 +82,19 @@ const list = text => text.split(/\s+/).filter(Boolean), sum = a => a.reduce((x, 
 /** How much of two texts is the same, 0 to 1. */
 export function share(a, b) {
   if (a === b) return 1;
-  const rest = list(a).map(w => w.toLowerCase()), kept = list(b).filter(w => { const i = rest.indexOf(w.toLowerCase()); if (i < 0) return false; rest.splice(i, 1); return true; });
+  const bare = w => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), rest = list(a).map(bare), kept = list(b).filter(w => { const i = rest.indexOf(bare(w)); if (i < 0) return false; rest.splice(i, 1); return true; });
   return Math.min(1, cost(kept) / Math.max(cost(list(a)), cost(list(b)), 0.01));
 }
-/** need and slot in seconds to what is shown. */
-export function verdict(syl, need, slot) {
-  const ratio = need / Math.max(0.05, slot), state = ratio <= 1.02 ? 'fits' : ratio <= 1.2 ? 'tight' : 'long';
-  return { syl, ratio, state, room: state === 'fits' ? Math.max(syl, Math.floor(syl / Math.max(ratio, 0.05))) : Math.min(syl - 1, Math.floor(syl / ratio)) };
+/** What is shown. The state follows from the rounded seconds on the screen, so that the two never disagree. */
+export function verdict(need, slot) {
+  const round = x => Math.round(x * 10) / 10, a = round(need), b = Math.max(0.1, round(slot)), ratio = a / b;
+  return { need: a, slot: b, ratio, state: a <= b ? 'fits' : ratio <= 1.2 + 1e-9 ? 'tight' : 'long' };
 }
 /**
  * film: [{text, length, pause}] for each phrase of the first script, in seconds of the film. lines: the texts now.
  * heard: [{k, text, length, pause, used}], this phrase in the takes. others: [{text, length}], everything else this speaker has said.
  * sure: the film times come from a voice. fixed: the film cannot stretch.
- * Returns the verdict for each phrase and for the whole part.
+ * The time there is does not depend on the new words. Returns the verdict and the syllables for each phrase, and the verdict for the whole part.
  */
 export function judge({ film, lines, heard = [], others = [], sure = true, fixed = false }) {
   const all = [...heard, ...others].filter(x => x.length > 0.05), units = x => sum(x.map(y => cost(list(y.text))));
@@ -103,10 +104,10 @@ export function judge({ film, lines, heard = [], others = [], sure = true, fixed
     const text = lines[k], known = heard.filter(x => x.k === k), was = known.filter(x => x.text === f.text), first = was.find(x => x.used) || was.at(-1);
     const slot = fixed || !first ? (f.length + USE * f.pause) * (fixed ? 1 : tempo) : first.length + USE * Math.max(0, first.pause);
     // The same phrase, or one like it, was said before: its time counts as far as the words are the same.
-    const like = [...known, ...(sure && !first ? [{ text: f.text, length: f.length * tempo }] : [])].map(x => ({ ...x, s: share(x.text, text) })).sort((a, b) => b.s - a.s || !!b.used - !!a.used)[0];
+    const like = [...(first ? [first] : []), ...known, ...(sure && !first ? [{ text: f.text, length: f.length * tempo }] : [])].map(x => ({ ...x, s: share(x.text, text) })).sort((a, b) => b.s - a.s || !!b.used - !!a.used)[0];
     const c = cost(list(text)), own = like ? like.length / cost(list(like.text)) : pace, s = like ? like.s : 0;
-    return { need: c * (own * s + pace * (1 - s)), slot, syl: measure(list(text)).syl };
+    return { need: c * (own * s + pace * (1 - s)), slot, syl: measure(list(text)).syl, was: measure(list(f.text)).syl };
   });
   const total = f => sum(phrases.map(f));
-  return { phrases: phrases.map(p => ({ ...p, ...verdict(p.syl, p.need, p.slot) })), part: verdict(total(p => p.syl), total(p => p.need), total(p => p.slot)) };
+  return { phrases: phrases.map(p => ({ ...p, ...verdict(p.need, p.slot) })), part: verdict(total(p => p.need), total(p => p.slot)) };
 }

@@ -23,14 +23,14 @@ for (const [name, start] of Object.entries(engines())) {
     const take = async ms => { await page.keyboard.press('Space'); await recording(page); await page.waitForTimeout(ms); await page.keyboard.press('Space'); await idle(page); }, row = k => page.locator('button.phrase').nth(k);
     // Before any take the guide voice is the measure. There is nothing yet to record a phrase into.
     await row(1).dblclick(); await page.waitForSelector('#change', { state: 'visible' });
-    assert.equal(await page.inputValue('#changeText'), 'It has no captain,'); assert.match(await text(page, 'changeFit'), /5 of \d+ syllables, fits/); assert.equal(await page.isVisible('#changeRecord'), false);
+    assert.equal(await page.inputValue('#changeText'), 'It has no captain,'); assert.match(await text(page, 'changeFit'), /^1\.\d of 1\.\d s, fits$/); assert.equal(await page.isVisible('#changeRecord'), false);
     await page.keyboard.press('Escape'); assert.equal(await page.isVisible('#change'), false);
     await take(4500); await take(4200); await page.waitForTimeout(600);
     // The bar follows every key. Space and letters are only text here.
     await row(1).click(); await page.keyboard.press('e'); await page.waitForSelector('#change', { state: 'visible' });
     await page.keyboard.press('End'); await page.keyboard.type(' and nobody knows in 1954 why that is so');
-    assert.match(await text(page, 'changeFit'), /^2\d of \d+ syllables, too long$/); assert.match(await text(page, 'changePart'), /^Whole part: 3\d of \d+, too long$/); assert.equal(await page.getAttribute('body', 'data-state'), 'idle');
-    await page.click('#changeWas'); assert.match(await text(page, 'changeFit'), /5 of \d+ syllables, fits/);
+    assert.match(await text(page, 'changeFit'), /^[\d.]+ of [\d.]+ s, too long$/); assert.match(await text(page, 'changePart'), /^Whole part: [\d.]+ of [\d.]+ s, too long$/); assert.equal(await text(page, 'changeSyl'), '20 syllables, was 5'); const room = (await text(page, 'changeFit')).split(' ')[2]; assert.equal(await page.getAttribute('body', 'data-state'), 'idle');
+    await page.click('#changeWas'); assert.match(await text(page, 'changeFit'), /s, fits$/); assert.equal((await text(page, 'changeFit')).split(' ')[2], room, 'the time there is stays'); assert.equal(await text(page, 'changeSyl'), '5 syllables');
     await page.fill('#changeText', ''); assert.match(await text(page, 'changeFit'), /left out/);
     await page.fill('#changeText', NEW); await page.keyboard.press('Enter');
     let k = await kept(page); assert.deepEqual([k.lines[1], k.takes], [NEW, [2]]);
@@ -71,6 +71,46 @@ for (const [name, start] of Object.entries(engines())) {
     // Without the takes of the whole part a phrase alone is no result.
     for (const n of [1, 2]) { await menu(page, 'takesList'); await page.click(`li[data-take="${n}"] .delete`); await page.waitForFunction(n => !document.querySelector(`#takes li[data-take="${n}"]`), n); await page.click('#takesBox [data-close]'); }
     await page.waitForTimeout(200); assert.deepEqual((await kept(page)).takes, [undefined]);          // nothing chosen
+    assert.deepEqual(errors, []);
+  });
+
+  test(name + ', computer: the box shows all its words at every size, 1 to 6 takes', { skip: !start, timeout: 90000 }, async t => {
+    const s = await site(); t.after(() => s.close());
+    const { page, errors } = await start(t, { viewport: { width: 1280, height: 720 } });
+    await open(page, s.url);
+    await page.keyboard.press('Space'); await recording(page); await page.waitForTimeout(3000); await page.keyboard.press('Space'); await idle(page); await page.waitForTimeout(700);
+    await page.click('#more'); await page.click('#fixed'); await page.click('#menu [data-close]');             // the longest words: too long for the film
+    for (let n = 1; n <= 6; n++) {
+      if (n > 1) {                                         // a copy of the take
+        await page.evaluate(n => new Promise((ok, no) => { const q = indexedDB.open('voicebooth'); q.onsuccess = () => { const tx = q.result.transaction(['takes', 'sounds'], 'readwrite'), T = tx.objectStore('takes'), S = tx.objectStore('sounds'), all = T.getAll();
+          all.onsuccess = () => { const a = all.result[0], id = a.id + '-' + n, w = S.get(a.id); w.onsuccess = () => { S.keyPath ? S.put({ ...w.result, id }) : S.put(w.result, id); T.put({ ...a, id, number: n, made: a.made + n }); }; };
+          tx.oncomplete = () => { q.result.close(); ok(); }; tx.onerror = () => no(tx.error); }; }), n);
+        await page.reload(); await page.waitForSelector('#text .stress', { state: 'visible' }); await page.waitForTimeout(250); await page.keyboard.press('ArrowUp'); await page.waitForSelector(`#lanes .take, #lanes .further`);
+      }
+      assert.match(await page.textContent('#toTakes'), new RegExp('^' + n + ' take'));
+      for (const [width, height] of [[1000, 560], [1024, 768], [1280, 720], [1440, 900], [1512, 860]]) {
+        await page.setViewportSize({ width, height }); await page.waitForTimeout(80);
+        const last = await page.locator('button.phrase').count() - 1;
+        for (const k of [0, last]) {
+          await page.locator('button.phrase').nth(k).dblclick(); await page.fill('#changeText', 'a much longer phrase than the one that stood here, with far more words in it than there is time for');
+          const wrong = await page.evaluate(() => {
+            const out = [], box = document.getElementById('change').getBoundingClientRect(), roll = document.getElementById('roll').getBoundingClientRect(), all = [...document.querySelectorAll('#change button, #change p, #changeText, #gauge')].filter(e => !e.hidden).map(e => [e.id, e.getBoundingClientRect(), e]);
+            const inside = (r, b, d = 1) => r.left >= b.left - d && r.right <= b.right + d && r.top >= b.top - d && r.bottom <= b.bottom + d;
+            if (!inside(box, roll, 2)) out.push('the box is outside the tracks');
+            for (const [id, r, e] of all) {
+              if (!inside(r, box)) out.push(id + ' leaves the box');
+              if (e.tagName === 'TEXTAREA' || !e.textContent) continue;
+              const x = document.createRange(); x.selectNodeContents(e); if (!inside(x.getBoundingClientRect(), r)) out.push(id + ': its text is cut');
+              if (e.tagName === 'P' && x.getClientRects().length && r.height > 30) out.push(id + ' has two lines');
+            }
+            all.forEach(([a, r], i) => all.slice(i + 1).forEach(([b, q]) => { if (r.left < q.right - 0.5 && q.left < r.right - 0.5 && r.top < q.bottom - 0.5 && q.top < r.bottom - 0.5) out.push(a + ' lies over ' + b); }));
+            return all.length === 9 ? out : [...out, 'parts: ' + all.map(a => a[0])];
+          });
+          assert.deepEqual(wrong, [], `${width} x ${height}, ${n} takes, phrase ${k + 1}`); assert.match(await text(page, 'changeFit'), /too long for the film/);
+          await page.keyboard.press('Escape');
+        }
+      }
+    }
     assert.deepEqual(errors, []);
   });
 

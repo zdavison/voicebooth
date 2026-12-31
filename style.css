@@ -159,15 +159,15 @@ button.phrase.behind::after { content: "old words"; margin-left: auto; align-sel
 #change[data-fit=tight] #gauge b { background: repeating-linear-gradient(90deg, transparent 0 3px, var(--panel) 3px 6px); }
 #change[data-fit=long] #gauge i { background: linear-gradient(90deg, var(--text) calc(66.667% / var(--need)), var(--bad) 0); }
 #changeFit { margin-top: 6px; }
-#changePart { color: var(--soft); font-size: 14px; min-height: 1.35em; }
+#changeSyl, #changePart { color: var(--soft); font-size: 14px; min-height: 1.35em; }
 #changeKeys { display: flex; gap: 6px; margin-top: 8px; }
-#changeKeys button { padding: 0 10px; }
+#changeKeys button { padding: 0 10px; flex: none; }
 #changeSave { margin-left: auto; font-weight: 600; }
 #changeRecord { border-color: var(--rec); }
 #changeRecord svg { width: 14px; height: 14px; color: var(--rec); }
-.wide #change { right: auto; display: flex; gap: 10px; padding: 6px; border: 1px solid var(--text); }
+.wide #change { right: auto; display: flex; flex-wrap: wrap; gap: 10px; padding: 6px; border: 1px solid var(--text); }
 .wide #changeText { flex: none; margin: 0; padding: 4px 6px; font-size: 20px; }
-.wide #changeSide { flex: 1; min-width: 0; }
+.wide #changeSide { flex: 1 0 300px; }
 .wide #editHere { display: none; }
 @media (max-width: 380px) { .comp .zoom { display: none; } }
 @media (max-height: 500px) and (orientation: landscape) { #change { display: grid; grid-template-columns: 1fr 300px; gap: 10px; } #changeText { margin: 0; } }
