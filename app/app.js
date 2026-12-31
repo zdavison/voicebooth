@@ -1,21 +1,21 @@
-import { readZip, writeZip } from './zip.js?v=14';
-import { RATE, encodeWav, decodeWav, analyse, join } from './sound.js?v=14';
-import { tidy, split as wordsIn, roughBlocks, reword, relay, spread, linesOf, marksOf, windowOf, homeOf, alike, phraseList, keyOf } from './text.js?v=14';
-import { judge } from './fit.js?v=14';
-import { parse, write, toggle } from './stress.js?v=14';
-import { Ear } from './voice.js?v=14';
-import { align } from './align.js?v=14';
-import { match } from './match.js?v=14';
-import { whole, without, pieces, render, ties, toTake, toFilm, put, move, split, snap, takeAt, same, gapsOf, History } from './comp.js?v=14';
-import { Wave } from './wave.js?v=14';
-import { Tracks } from './tracks.js?v=14';
-import * as store from './store.js?v=14';
-import { Mic, IOS, PHONE, APPLE, soundFor } from './mic.js?v=14';
-import { Rack, DEFAULTS, clean, numbers } from './fx.js?v=14';
-import { Player, seek } from './player.js?v=14';
+import { readZip, writeZip } from './zip.js?v=15';
+import { RATE, encodeWav, decodeWav, analyse, join } from './sound.js?v=15';
+import { tidy, split as wordsIn, roughBlocks, reword, relay, spread, linesOf, marksOf, windowOf, homeOf, alike, phraseList, keyOf } from './text.js?v=15';
+import { judge } from './fit.js?v=15';
+import { parse, write, toggle } from './stress.js?v=15';
+import { Ear } from './voice.js?v=15';
+import { align } from './align.js?v=15';
+import { match } from './match.js?v=15';
+import { whole, without, pieces, render, ties, toTake, toFilm, put, move, split, snap, takeAt, same, gapsOf, History } from './comp.js?v=15';
+import { Wave } from './wave.js?v=15';
+import { Tracks } from './tracks.js?v=15';
+import * as store from './store.js?v=15';
+import { Mic, IOS, PHONE, APPLE, soundFor } from './mic.js?v=15';
+import { Rack, DEFAULTS, clean, numbers } from './fx.js?v=15';
+import { Player, seek } from './player.js?v=15';
 
 // Right after an update a browser may still hold the old index.html and run it with this new program. Then the page is loaded fresh, once.
-const VERSION = '14';
+const VERSION = '15';
 if (new URL(import.meta.url).searchParams.get('v') !== VERSION) {
   let tried; try { tried = sessionStorage.fresh; sessionStorage.fresh = VERSION; } catch { tried = VERSION; }
   if (tried !== VERSION) { await fetch(location.pathname, { cache: 'reload' }).catch(() => {}); location.reload(); await new Promise(() => {}); }
@@ -1419,10 +1419,65 @@ function saveZip() {
   $('exportDone').textContent = `${zip.file.name} is in ${IOS ? 'Files, Downloads' : 'Downloads'}. Send that file back.`;
 }
 
+/* ---------- Boxes for writing ---------- */
+
+const fingers = matchMedia('(pointer: coarse)');
+let readSize = 34;                                         // the type of the large script, for writing on a phone
+/** What can be seen: the keyboard of a phone covers the page, it does not make it smaller. */
+function visible() {
+  const H = document.documentElement.clientHeight, v = window.visualViewport, zoom = v?.scale || 1;
+  const h = v ? Math.min(H, v.height * zoom) : H;
+  return { W: innerWidth, H, h, top: v && zoom < 1.01 ? Math.max(0, v.offsetTop) : 0, keyboard: h < H - 90 };
+}
+/** e takes all that can be seen, the words take what the bar and the buttons leave. */
+function fill(e, text, most) {
+  const { W, H, h, top, keyboard } = visible(), flat = W >= 540 && H <= 500;
+  e.classList.toggle('flat', flat);
+  e.classList.toggle('low', h < (flat ? 190 : 310));
+  e.classList.toggle('typing', keyboard);
+  Object.assign(e.style, { top: top + 'px', height: h + 'px' });
+  if (e.dataset.across !== String(W)) { e.dataset.across = W; text.style.fontSize = most + 'px'; }
+  // The keyboard comes a moment later. The type is chosen for the room that stays then, so that it does not change in between.
+  fitType(text, Math.max(60, text.clientHeight - (fingers.matches && !keyboard ? h * (flat ? 0.6 : 0.52) : 0)));
+}
+/** Smaller type until all words can be seen, down to 20; then the box scrolls. It does not grow again while writing. */
+function fitType(text, room) {
+  const seen = text.scrollTop;
+  let size = parseFloat(text.style.fontSize);
+  Object.assign(text.style, { flex: 'none', height: '0', minHeight: '0' });
+  while (size > 20 && text.scrollHeight > room) text.style.fontSize = --size + 'px';
+  Object.assign(text.style, { flex: '', height: '', minHeight: '' });
+  text.scrollTop = seen;
+}
+/** The words of a whole part. */
+function placeEditor() {
+  const e = $('editor'), text = $('editText'), all = !wide.matches || fingers.matches;
+  if (!e.open) return;
+  if (e.classList.contains('full') !== all) { e.classList.toggle('full', all); e.style.cssText = ''; delete e.dataset.across; }
+  if (all) return fill(e, text, readSize);
+  text.style.fontSize ||= '26px';
+  fitType(text, text.clientHeight);
+}
+/** A script has no line breaks: pasted ones become spaces. */
+function oneLine(e) {
+  if (!/[\r\n]/.test(e.value)) return;
+  const flat = x => x.replace(/\s*[\r\n]+\s*/g, ' '), at = flat(e.value.slice(0, e.selectionEnd)).length;
+  e.value = flat(e.value); e.setSelectionRange(at, at);
+}
+/** Enter saves. Some keyboards send no key, only the line break. */
+const enterSaves = (e, save) => e.addEventListener('beforeinput', x => { if (/^insert(LineBreak|Paragraph)$/.test(x.inputType) && !x.isComposing) { x.preventDefault(); save(); } });
+const replace = () => { placeChange(); placeEditor(); };
+window.visualViewport?.addEventListener('resize', replace);
+window.visualViewport?.addEventListener('scroll', replace);
+
 /* ---------- Editing words ---------- */
 
 const box = id => { if (state === 'idle') $(id).showModal(); };
-$('edit').onclick = () => { $('editText').value = marked(block().now); $('editReset').hidden = block().now === block().first; box('editor'); };
+$('edit').onclick = () => { $('editText').value = marked(block().now); $('editReset').hidden = block().now === block().first; box('editor'); freshEditor(); };
+function freshEditor() { const e = $('editText'); delete $('editor').dataset.across; e.style.fontSize = ''; placeEditor(); e.focus({ preventScroll: true }); e.setSelectionRange(0, 0); e.scrollTop = 0; }
+$('editText').oninput = () => { oneLine($('editText')); placeEditor(); };
+enterSaves($('editText'), () => $('editSave').click());
+$('editText').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('editSave').click(); } };
 $('editor').querySelector('form').onsubmit = () => {
   const b = block(), { text, stress } = parse($('editText').value);
   if (!text) return;
@@ -1444,7 +1499,7 @@ function setWords(b, now) {
   say(n ? `Changed. The takes have the old words${n > 1 ? ` in ${n} phrases` : ''}.` : '');
   return true;
 }
-$('editReset').onclick = () => { $('editText').value = marked(block().first); };
+$('editReset').onclick = () => { $('editText').value = marked(block().first); freshEditor(); };
 
 /* ---------- One phrase with other words ---------- */
 
@@ -1478,6 +1533,8 @@ function openChange(at) {
   $('changeText').value = markedLine(b.now, k);
   $('changeHint').hidden = !!remember('voiceboothStress');
   $('changeRecord').hidden = !whole && !b.takes.some(full);
+  if (mode() !== 'edit') readSize = Math.max(28, Math.min(44, parseFloat(getComputedStyle($('text')).fontSize)));
+  delete $('change').dataset.across;
   $('change').hidden = false;
   mark();
   weighChange();
@@ -1497,22 +1554,37 @@ function weighChange() {
   $('changePart').textContent = b.first.phrases.length > 1 ? `Whole part: ${time(all)}${name(all)}` : '';
   $('changeWas').hidden = text === first && same(stress, marksOf(b.first)[k]);
   $('changeWas').title = `Back to \u201c${first}\u201d`;
-  const box = $('changeText'); box.style.height = 'auto'; box.style.height = Math.min(box.scrollHeight + 2, wide.matches ? 160 : 118) + 'px';
 }
-/** On a computer it lies over the phrase, on a phone at the top, where the keyboard does not reach. */
+/** On a computer it lies on the phrase, in the same type. Where fingers type it fills what the keyboard leaves free. */
 function placeChange() {
-  const e = $('change');
+  const e = $('change'), text = $('changeText'), side = $('changeSide');
   if (!change) return;
   if (!project || change.b !== block() || state !== 'idle') return closeChange(false);
-  const on = wide.matches, home = $(on ? 'sheet' : 'booth');
-  if (e.parentNode !== home) { const at = document.activeElement === $('changeText'); home.append(e); if (at) $('changeText').focus({ preventScroll: true }); }
-  if (!on) { e.style.cssText = ''; return; }
-  const row = tracks.rows.find(r => r.block === current && r.home === change.k), y = row ? parseFloat(row.style.top) : 0;
-  Object.assign(e.style, { left: tracks.text.style.left, width: Math.min(tracks.script + 350, tracks.roll.clientWidth - parseFloat(tracks.text.style.left) - 4) + 'px' });          // the numbers go under the words where both do not fit
-  $('changeText').style.width = tracks.script + 'px';
-  e.style.top = Math.max(0, Math.min(y, $('sheet').offsetHeight - e.offsetHeight)) + 'px';
-  const roll = $('roll'), top = parseFloat(e.style.top); if (top < roll.scrollTop) roll.scrollTop = top; else if (top + e.offsetHeight > roll.scrollTop + roll.clientHeight) roll.scrollTop = top + e.offsetHeight - roll.clientHeight;
+  const all = !wide.matches || fingers.matches, home = $(all ? 'booth' : 'sheet');
+  if (e.parentNode !== home) { const at = document.activeElement === text; home.append(e); if (at) text.focus({ preventScroll: true }); }
+  if (e.classList.contains('full') !== all) { e.classList.toggle('full', all); for (const x of [e, text, side]) x.style.cssText = ''; }
+  if (all) return fill(e, text, readSize);
+  const row = tracks.rows.find(r => r.block === current && r.home === change.k), y = row ? parseFloat(row.style.top) : 0, look = getComputedStyle(row || tracks.text), type = parseFloat(look.fontSize), roll = $('roll');
+  const left = parseFloat(tracks.text.style.left), room = roll.clientWidth - left - 4, beside = tracks.script + 348 <= room, wideSide = Math.min(340, room);
+  // The words must not move when writing starts: same place, type, edges and spaces as the phrase below.
+  Object.assign(text.style, { width: tracks.script + 'px', fontSize: type + 'px', wordSpacing: 0.24 * type - spaceOf(look) + 'px', padding: `3px ${parseFloat(look.paddingRight) - 1}px 7px ${parseFloat(look.paddingLeft) - 1}px` });
+  side.style.width = wideSide + 'px';
+  const seen = text.scrollTop, sheet = $('sheet').offsetHeight, S = side.offsetHeight, most = roll.clientHeight - (beside ? 0 : S) - 2;
+  text.style.height = '0';
+  const T = Math.max(44, Math.min(most, Math.max(row?.offsetHeight || 0, text.scrollHeight + 2)));
+  text.style.height = T + 'px';
+  text.scrollTop = seen;
+  let at = Math.max(0, Math.min(y, sheet - T)), under = Math.min(at, sheet - S);
+  if (!beside) { if (at + T + S <= sheet) under = at + T; else if (at >= S) under = at - S; else { at = Math.max(0, sheet - S - T); under = at + T; } }
+  const top = Math.max(0, Math.min(at, under)), end = Math.max(at + T, under + S);
+  text.style.top = at - top + 'px';
+  Object.assign(side.style, { top: under - top + 'px', left: beside ? tracks.script + 8 + 'px' : '0' });
+  Object.assign(e.style, { left: left + 'px', top: top + 'px', width: (beside ? tracks.script + 8 + wideSide : Math.max(tracks.script, wideSide)) + 'px', height: end - top + 'px' });
+  if (top < roll.scrollTop) roll.scrollTop = top; else if (end > roll.scrollTop + roll.clientHeight) roll.scrollTop = end - roll.clientHeight;
 }
+const pen = document.createElement('canvas').getContext('2d');
+const spaceOf = look => { pen.font = `${look.fontWeight} ${look.fontSize} ${look.fontFamily}`; return pen.measureText(' ').width; };
+
 /** Returns the number of the phrase, or -1 if it cannot stay like this. */
 function closeChange(keep) {
   if (!change) return -1;
@@ -1533,7 +1605,8 @@ function recordPhrase(k) {
   record(false, false, k);
 }
 $('change').onsubmit = e => { e.preventDefault(); closeChange(true); };
-$('changeText').oninput = () => { weighChange(); placeChange(); };
+$('changeText').oninput = () => { oneLine($('changeText')); weighChange(); placeChange(); };
+enterSaves($('changeText'), () => closeChange(true));
 $('changeText').onkeydown = e => {
   if (e.isComposing) return;
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeChange(false); }
@@ -1542,7 +1615,7 @@ $('changeText').onkeydown = e => {
 // On a phone on its side a message lies over the words: a tap on it takes it away.
 $('message').onclick = e => { if (e.target === $('message') && !wide.matches) say(''); };
 $('changeCancel').onclick = () => closeChange(false);
-$('changeWas').onclick = () => { $('changeText').value = markedLine(change.b.first, change.k); weighChange(); placeChange(); $('changeText').focus(); };
+$('changeWas').onclick = () => { $('changeText').value = markedLine(change.b.first, change.k); delete $('change').dataset.across; weighChange(); placeChange(); $('changeText').focus(); };
 $('changeStress').onpointerdown = e => e.preventDefault();       // the keyboard of a phone stays open
 $('changeStress').onclick = () => { const e = $('changeText'), t = toggle(e.value, e.selectionStart, e.selectionEnd); e.value = t.text; e.focus({ preventScroll: true }); e.setSelectionRange(t.from, t.to); weighChange(); placeChange(); };
 $('changeRecord').onclick = () => { const k = closeChange(true); if (k >= 0) recordPhrase(k); };
@@ -1721,7 +1794,7 @@ document.addEventListener('visibilitychange', async () => {
 });
 wide.addEventListener('change', arrange);
 arrange();
-new ResizeObserver(place).observe(booth);
+new ResizeObserver(() => { place(); replace(); }).observe(booth);
 new ResizeObserver(place).observe($('foot'));
 document.fonts?.ready.then(() => { place(); redraw(); });
 

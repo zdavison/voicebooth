@@ -35,7 +35,7 @@ The text is sent too and becomes the captions, so say exactly what is written. O
 
 ## Change words while you record
 
-Tap a phrase in the large text and write. On a computer: the pencil at the phrase, or double-click it, or choose it and press E. In the track view of a phone: the pencil in the phrase. **Edit text** in the menu changes the whole part.
+Tap a phrase in the large text and write. On a computer: the pencil at the phrase, or double-click it, or choose it and press E. In the track view of a phone: the pencil in the phrase. **Edit text** in the menu changes the whole part. On a phone the box fills the screen above the keyboard; on a computer it lies on the phrase and grows with the words. Enter saves. A script has no line breaks, so pasted ones become spaces.
 
 The bar shows how much of its time the phrase needs with the new words. The line in it is the end of the time. Below stands the same in seconds, "1.6 of 1.9 s", and in words: **fits**, **tight** (speak up to 20 percent faster) or **too long**. The first number is the time the new words need, the second is the time there is: how long the original phrase took, and a little more than half of the pause after it, if there is one. It does not change while you write, and the original words always fit unless the film length is fixed. The syllables are there to compare: "12 syllables, was 9". The last line counts the whole part, because a long phrase and a short one can even each other out. It is only advice: you can keep any words.
 

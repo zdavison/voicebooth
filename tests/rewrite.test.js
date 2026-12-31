@@ -122,8 +122,8 @@ for (const [name, start] of Object.entries(engines())) {
     await take(4300); await page.waitForTimeout(500);
     await page.locator('.phrase').nth(1).tap(); await page.waitForSelector('#change', { state: 'visible' });
     if (name === 'chromium') assert.deepEqual(await unfit(page), []);
-    // The box is at the top, above the keyboard.
-    const box = await page.locator('#change').boundingBox(); assert.ok(box.y <= 1 && box.height < PHONE.viewport.height * 0.42, JSON.stringify(box));
+    // The box takes the whole screen (write.test.js has the keyboard).
+    const box = await page.locator('#change').boundingBox(); assert.ok(box.y === 0 && box.height === PHONE.viewport.height, JSON.stringify(box));
     await page.fill('#changeText', NEW); await page.evaluate(() => history.back()); await page.waitForSelector('#change', { state: 'hidden' }); assert.match(await text(page, 'text'), /no captain/);
     await page.locator('.phrase').nth(1).tap(); await page.fill('#changeText', NEW); await page.tap('#changeRecord'); await recording(page); await page.waitForTimeout(2300); await page.tap('#record'); await idle(page);
     const k = await kept(page); assert.deepEqual([k.takes, k.lines[1], k.all[1]], [[1, 2, 1], NEW, [2, 1, NEW]]);

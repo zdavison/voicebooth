@@ -1,5 +1,5 @@
 // Words, phrases and their times.
-import { parse } from './stress.js?v=14';
+import { parse } from './stress.js?v=15';
 const clean = w => w.toLowerCase().replace(/\u2019/g, "'").replace(/[^\p{L}\p{N}']/gu, '');
 export const pause = w => /[.!?:]["'\u201d\u2019)]*$/.test(w) ? 5 : /[,;]["'\u201d\u2019)]*$/.test(w) ? 3 : 0;
 export const weigh = w => clean(w).length + 2;

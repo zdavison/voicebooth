@@ -1,7 +1,7 @@
 // Voice effects: rumble filter, tone, compressor, de-esser, and one fixed gain before and after.
 // The recorded takes are never changed. Everything here makes a copy with exactly the same length and timing.
 // The filters and the compressor are those of the browser, the de-esser is the original DeEss of Airwindows (tools/deess).
-import { RATE } from './sound.js?v=14';
+import { RATE } from './sound.js?v=15';
 
 /** What the reader can set. The sliders go from 0 to 100, 50 is the setting for most voices. */
 export const DEFAULTS = Object.freeze({ on: true, deess: 50, comp: 50, tone: 50 });
@@ -50,7 +50,7 @@ export const levelOut = loud => Number.isFinite(loud) ? Math.min(MOST, OUT - lou
 
 let deesser = null;
 const load = () => deesser ??= (async () => {
-  const bytes = await (await fetch(new URL('deess.wasm?v=14', import.meta.url))).arrayBuffer(), none = () => 0;
+  const bytes = await (await fetch(new URL('deess.wasm?v=15', import.meta.url))).arrayBuffer(), none = () => 0;
   const { instance } = await WebAssembly.instantiate(bytes, { wasi_snapshot_preview1: { fd_close: none, fd_seek: none, fd_write: none } });
   instance.exports._initialize();
   return instance.exports;

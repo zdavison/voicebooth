@@ -11,8 +11,8 @@
 <meta name="description" content="Record a voiceover in time with a film, one block of the script at a time.">
 <meta name="format-detection" content="telephone=no">
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=14">
-<script type="module" src="app/app.js?v=14"></script>
+<link rel="stylesheet" href="style.css?v=15">
+<script type="module" src="app/app.js?v=15"></script>
 </head>
 <body data-view="start" data-state="idle">
 <noscript>voicebooth needs JavaScript.</noscript>
@@ -103,7 +103,7 @@
   <div id="fxEnd"><span id="fxNote" role="status"></span><button id="fxReset">Reset</button></div>
 </section>
 <form id="change" hidden aria-label="Rewrite phrase">
-  <textarea id="changeText" rows="1" spellcheck="true" enterkeyhint="done" aria-label="Words of this phrase" aria-describedby="changeFit changeSyl changePart"></textarea>
+  <textarea id="changeText" rows="3" spellcheck="true" enterkeyhint="done" aria-label="Words of this phrase" aria-describedby="changeFit changeSyl changePart"></textarea>
   <div id="changeSide">
     <div id="gauge" aria-hidden="true"><i></i><b></b></div>
     <p id="changeFit"></p><p id="changeNote"><span id="changeSyl"></span><span id="changeHint">_word_ = stress</span></p><p id="changePart"></p>
@@ -135,10 +135,10 @@
   </div>
 </dialog>
 
-<dialog id="editor"><h2>Edit text</h2><button data-close>Cancel</button>
-  <form method="dialog"><textarea id="editText" rows="6" spellcheck="true" aria-label="Text"></textarea>
-  <p class="lab">_word_ = stress</p>
-  <button id="editSave" class="solid">Save</button><button type="button" id="editReset">Undo changes</button></form>
+<dialog id="editor" aria-label="Edit text"><h2>Edit text</h2>
+  <form method="dialog"><textarea id="editText" rows="6" spellcheck="true" enterkeyhint="done" aria-label="Text"></textarea>
+  <div id="editSide"><p class="lab">_word_ = stress</p>
+  <div id="editKeys"><button type="button" data-close aria-label="Cancel" title="Cancel (Esc)"><svg aria-hidden="true"><use href="#i-close"/></svg></button><button type="button" id="editReset">Undo changes</button><button id="editSave" class="solid" title="Save (Enter)">Save</button></div></div></form>
 </dialog>
 
 <dialog id="export"><h2 id="exportTitle">Send</h2><button data-close aria-label="Close" title="Close (Esc)"><svg aria-hidden="true"><use href="#i-close"/></svg></button>

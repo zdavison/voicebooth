@@ -174,8 +174,31 @@ div.phrase .pen svg { width: 18px; height: 18px; }
 .phrase.aside { opacity: .38; }
 body:not(.wide) button.phrase.behind::after { position: absolute; left: 9px; bottom: 8px; margin: 0; }
 button.phrase.behind::after { content: "old words"; margin-left: auto; align-self: flex-end; padding: 0 4px; border: 1px solid; font-size: 12px; line-height: 16px; font-weight: 500; }
-#change { position: absolute; z-index: 6; top: 0; left: 0; right: 0; padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 10px max(10px, env(safe-area-inset-left)); background: var(--panel); border-bottom: 1px solid var(--text); user-select: text; -webkit-user-select: text; }
-#changeText { margin: 0 0 8px; padding: 8px; font-size: 21px; font-weight: 500; line-height: 1.22; resize: none; border-color: var(--text); }
+/* Writing. full: all that can be seen, above the keyboard. Else on the phrase itself (app.js measures). */
+#change { position: absolute; z-index: 6; user-select: text; -webkit-user-select: text; }
+#changeText, #editText { margin: 0; padding: 8px; font-weight: 500; line-height: 1.22; resize: none; overflow: hidden auto; overscroll-behavior: contain; }
+#changeText:focus, #editText:focus { outline: 0; border-color: var(--text); }
+#change:not(.full) { pointer-events: none; }
+#change:not(.full) > * { position: absolute; pointer-events: auto; }
+#change:not(.full) #changeSide { padding: 8px; background: var(--panel); border: 1px solid var(--text); }
+#change.full, #editor.full { position: fixed; z-index: 20; inset: 0 auto auto 0; width: 100%; max-width: none; max-height: none; margin: 0; border: 0; overflow: hidden; background: var(--panel); padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
+#change.full, #editor[open] { display: flex; flex-direction: column; gap: 8px; }
+#change.full[hidden] { display: none; }
+#change.typing, #editor.typing { padding-bottom: 8px; }
+.full #changeText, #editText { flex: 1 1 0; min-height: 0; }
+.full #changeSide, #editSide { flex: none; }
+#change.flat, #editor.flat[open] { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) 340px; gap: 10px; }
+#change.flat[hidden] { display: none; }
+.flat #changeText, .flat #editText { height: 100%; }
+.flat #changeSide, .flat #editSide { align-self: end; }
+.low #changeNote, .low #changePart, .low #editSide .lab, .low h2, .flat h2 { display: none; }
+.full button { min-width: 44px; min-height: 44px; }
+#editor h2 { margin: 0; }
+#editor.full h2 { line-height: 36px; }
+#editor form { display: contents; }
+#editor:not(.full) { height: min(86dvh, 620px); max-width: 760px; }
+#editKeys { display: flex; gap: 6px; margin-top: 6px; }
+#editSave { margin-left: auto; min-width: 88px; width: auto; }
 #gauge { position: relative; height: 14px; background: var(--line); overflow: hidden; }
 #gauge i { position: absolute; inset: 0 auto 0 0; width: calc(var(--need, 0) * 100%); background: var(--text); }
 #gauge b { position: absolute; top: 0; bottom: 0; left: 66.667%; right: 0; border-left: 2px solid var(--bg); box-shadow: -2px 0 0 var(--text); }
@@ -203,11 +226,7 @@ button.phrase.behind::after { content: "old words"; margin-left: auto; align-sel
 .wide #fx { bottom: 14px; left: auto; right: 14px; width: 330px; border-width: 1px; }
 .wide #fx button { min-height: 32px; }
 .wide #fx label input { min-height: 36px; }
-.wide #change { right: auto; display: flex; flex-wrap: wrap; gap: 10px; padding: 6px; border: 1px solid var(--text); }
-.wide #changeText { flex: none; margin: 0; padding: 4px 6px; font-size: 20px; }
-.wide #changeSide { flex: 1 0 300px; }
 @media (max-width: 380px) { .comp .zoom { display: none; } }
-@media (max-height: 500px) and (orientation: landscape) { #change { display: grid; grid-template-columns: 1fr 300px; gap: 10px; } #changeText { margin: 0; } }
 
 /* The words over the film */
 #tracks.flow { background: rgb(8 17 32 / .8); }
@@ -329,7 +348,7 @@ dialog h2 + [data-close] { position: absolute; top: 7px; right: 12px; }
 dialog h2 ~ .rows, dialog h2 ~ #noteText { border-top: 1px solid var(--line); }
 dialog > p, dialog dl { padding: 8px 0; }
 dialog > .solid { margin-top: 8px; }
-#exportSave:not(.solid), #editReset { display: block; width: 100%; margin-top: 8px; }
+#exportSave:not(.solid) { display: block; width: 100%; margin-top: 8px; }
 #hint { font-size: 19px; padding-top: 8px; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; }
 dt { font-weight: 600; }
